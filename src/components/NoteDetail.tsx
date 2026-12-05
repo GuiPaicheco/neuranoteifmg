@@ -76,7 +76,8 @@ export function NoteDetail({ note, initialTab, onEdit, onClose }: Props) {
             <details className="note-history-disclosure">
               <summary><History aria-hidden="true" /> Histórico de alterações</summary>
               <ul className="note-history">{note.history.map((entry) => (
-                <li key={entry.id}><span>{entry.summary}</span><time dateTime={entry.timestamp}>{formatDeadline(entry.timestamp)}</time></li>
+                <li key={entry.id}><span>{entry.summary}{entry.agent_name && <> · IA: {entry.agent_name}</>}</span>
+                  <time dateTime={entry.timestamp}>{formatDeadline(entry.timestamp)}</time></li>
               ))}</ul>
             </details>
           )}

@@ -55,6 +55,32 @@ class NoteRepository:
             (author, self.space.id, title, content, category, keywords),
         ).fetchone()["id"]
 
+    def search_memories(self, query, limit, offset):
+        if query is None:
+            return self.db.execute(
+                f"""select id, title, category, keywords, left(content, 240) as preview, updated_at, 0 as score
+                    from neuranote.notes where {self.space.column}=%s
+                    order by updated_at desc, id limit %s offset %s""",
+                (self.space.id, limit, offset),
+            ).fetchall()
+        return self.db.execute(
+            f"""with documents as (
+                    select n.id, title, category, keywords, left(content, 240) as preview, updated_at,
+                        setweight(to_tsvector('simple', title), 'A') ||
+                        setweight(to_tsvector('simple', array_to_string(keywords, ' ')), 'B') ||
+                        setweight(to_tsvector('simple', category), 'C') ||
+                        setweight(to_tsvector('simple', content), 'D') ||
+                        to_tsvector('simple', coalesce((
+                            select string_agg(t.description, ' ') from neuranote.tasks t where t.note_id=n.id
+                        ), '')) as document
+                    from neuranote.notes n where n.{self.space.column}=%s
+                ), search as (select plainto_tsquery('simple', %s) as query)
+                select id, title, category, keywords, preview, updated_at, ts_rank(document, query) as score
+                from documents cross join search where document @@ query
+                order by score desc, updated_at desc, id limit %s offset %s""",
+            (self.space.id, query, limit, offset),
+        ).fetchall()
+
     def list(self, note_id=None):
         return self.db.execute(
             f"""select n.id,n.author,n.title,n.content,n.category,n.keywords,n.history,n.created_at,n.updated_at,

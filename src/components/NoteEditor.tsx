@@ -11,6 +11,7 @@ export function NoteEditor({ editing, onClose }: { editing: Note | null; onClose
   const { saveNote } = useStore();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const categories: readonly string[] = CATEGORIES;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,6 +44,7 @@ export function NoteEditor({ editing, onClose }: { editing: Note | null; onClose
           <div><Label htmlFor="note-category">Categoria</Label>
             <select id="note-category" name="category" className="work-select" defaultValue={editing?.category ?? "Ideias"}>
               {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
+              {editing && !categories.includes(editing.category) && <option>{editing.category}</option>}
             </select>
           </div>
           <div><Label htmlFor="note-keywords">Palavras-chave</Label>

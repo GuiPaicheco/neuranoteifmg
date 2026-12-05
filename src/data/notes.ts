@@ -20,6 +20,7 @@ export interface HistoryEntry {
   timestamp: string;
   action: string;
   summary: string;
+  agent_name?: string;
 }
 
 export interface Note {
@@ -38,4 +39,4 @@ export interface Note {
   updatedAt: string;
 }
 
-export const CATEGORIES = ["Aulas", "Trabalhos", "Provas", "Projetos", "Pesquisa", "Ideias"] as const;
+export const CATEGORIES = ["Aulas", "Trabalhos", "Provas", "Projetos", "Pesquisa", "Ideias", "Preferências"] as const;

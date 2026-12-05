@@ -9,14 +9,17 @@ LINK = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
 
 
 class NoteService:
-    def __init__(self, repository, author):
+    def __init__(self, repository, author, agent_name=None):
         self.repo = repository
         self.db = repository.db
         self.author = author
+        self.agent_name = agent_name
 
     def history(self, note_id, action, summary):
         entry = {"id": str(uuid4()), "timestamp": datetime.now(UTC).isoformat(),
                  "action": action, "summary": summary, "modified_by": str(self.author)}
+        if self.agent_name:
+            entry["agent_name"] = self.agent_name
         self.db.execute(
             """update neuranote.notes set updated_at=now(), history=%s || history where id=%s""",
             (Jsonb([entry]), note_id),

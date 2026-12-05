@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 
 const base = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "") + "/api/v1";
+export const agentApiUrl = new URL(base + "/agents", window.location.origin).href;
 
 export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const session = (await supabase?.auth.getSession())?.data.session;

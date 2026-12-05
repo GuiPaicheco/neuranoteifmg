@@ -15,6 +15,8 @@ from backend.services.workspace_notes import NoteService
 router = APIRouter(prefix="/notes", tags=["Notas"])
 Priority = Literal["low", "medium", "high"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Content = Annotated[str, Field(max_length=100_000)]
+Keywords = Annotated[list[Annotated[str, Field(max_length=80)]], Field(max_length=30)]
 Db = Annotated[object, Depends(database, scope="function")]
 User = Annotated[Identity, Depends(current_user)]
 MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -25,19 +27,31 @@ FILE_TYPES = {
 }
 
 
-class NoteInput(BaseModel):
+class NoteReplacement(BaseModel):
     title: Title
-    content: str = Field(default="", max_length=100_000)
+    content: Content
+    category: Title
+    keywords: Keywords
+
+
+class NoteInput(NoteReplacement):
+    content: Content = ""
     category: Title = "Ideias"
-    keywords: list[Annotated[str, Field(max_length=80)]] = Field(default_factory=list, max_length=30)
+    keywords: Keywords = Field(default_factory=list)
 
 
 class LinkInput(BaseModel):
     target_id: UUID
 
 
-class TaskInput(BaseModel):
+class TaskReplacement(BaseModel):
     description: Title
+    priority: Priority
+    completed: bool
+    due_date: AwareDatetime | None
+
+
+class TaskInput(TaskReplacement):
     priority: Priority = "medium"
     completed: bool = False
     due_date: AwareDatetime | None = None
@@ -61,12 +75,16 @@ def read_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None = 
 
 @router.post("", status_code=201)
 def create_note(data: NoteInput, user: User, db: Db, organization_id: UUID | None = None):
-    return NoteService(notes_in(db, user, organization_id, write=True), user.id).save(data)
+    return NoteService(notes_in(db, user, organization_id, write=True), user.id, user.agent_name).save(data)
 
 
 @router.put("/{note_id}")
 def update_note(note_id: UUID, data: NoteInput, user: User, db: Db, organization_id: UUID | None = None):
-    return NoteService(notes_in(db, user, organization_id, write=True), user.id).save(data, note_id)
+    return replace_note(note_id, data, user, db, organization_id)
+
+
+def replace_note(note_id: UUID, data: NoteReplacement, user: Identity, db, organization_id: UUID | None = None):
+    return NoteService(notes_in(db, user, organization_id, write=True), user.id, user.agent_name).save(data, note_id)
 
 
 @router.delete("/{note_id}", status_code=204)
@@ -81,7 +99,8 @@ def delete_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None 
 
 @router.post("/{note_id}/links")
 def connect(note_id: UUID, data: LinkInput, user: User, db: Db, organization_id: UUID | None = None):
-    return NoteService(notes_in(db, user, organization_id, write=True), user.id).link(note_id, data.target_id)
+    repo = notes_in(db, user, organization_id, write=True)
+    return NoteService(repo, user.id, user.agent_name).link(note_id, data.target_id)
 
 
 @router.post("/{note_id}/tasks", status_code=201)
@@ -92,12 +111,17 @@ def create_task(note_id: UUID, data: TaskInput, user: User, db: Db, organization
         """insert into neuranote.tasks(note_id,description,priority,completed,due_date)
            values (%s,%s,%s,%s,%s)""", (note_id, data.description, data.priority, data.completed, data.due_date),
     )
-    NoteService(repo, user.id).history(note_id, "edited", "Tarefa adicionada")
+    NoteService(repo, user.id, user.agent_name).history(note_id, "edited", "Tarefa adicionada")
     return repo.list(note_id)[0]
 
 
 @router.put("/{note_id}/tasks/{task_id}")
 def update_task(note_id: UUID, task_id: UUID, data: TaskInput, user: User, db: Db, organization_id: UUID | None = None):
+    return replace_task(note_id, task_id, data, user, db, organization_id)
+
+
+def replace_task(note_id: UUID, task_id: UUID, data: TaskReplacement, user: Identity, db,
+                 organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     repo.get(note_id)
     # Somente um prazo novo cria outra ocorrência. Reabrir uma tarefa reaproveita a anterior.
@@ -118,7 +142,7 @@ def update_task(note_id: UUID, task_id: UUID, data: TaskInput, user: User, db: D
             """update neuranote.deliveries set status='cancelled'
                where task_id=%s and occurrence<>%s and status='pending'""", (task_id, result["occurrence"]),
         )
-    NoteService(repo, user.id).history(note_id, "edited", "Tarefa atualizada")
+    NoteService(repo, user.id, user.agent_name).history(note_id, "edited", "Tarefa atualizada")
     return repo.list(note_id)[0]
 
 

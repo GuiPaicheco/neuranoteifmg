@@ -68,6 +68,71 @@ def headers(name):
     return {"X-Test-Actor": name}
 
 
+def test_personal_agent_memory_and_permissions(setup, db_admin):
+    client, identities = setup
+    connections = BASE + "/agents/connections"
+    memories = BASE + "/agents/notes"
+    human_notes = BASE + "/notes"
+    ana = headers("ana")
+    payload = {"title": "Memória Quasar", "category": "Preferências", "content": "Enviar um resumo.", "keywords": []}
+    body_match = client.post(human_notes, json={"title": "Projeto anterior", "content": "quasar"}, headers=ana).json()
+    private = client.post(human_notes, json={"title": "Quasar de Bia"}, headers=headers("bia")).json()
+    organization = client.post(BASE + "/organizations", json={"name": "Quasar corporativo"}, headers=ana).json()
+    shared = client.post(human_notes, params={"organization_id": organization["id"]},
+                         json={"title": "Quasar compartilhado"}, headers=ana).json()
+
+    def issue(name, **permissions):
+        result = client.post(connections, json={"name": name, **permissions}, headers=ana)
+        assert result.status_code == 201, result.text
+        assert result.headers["cache-control"] == "no-store"
+        connection = result.json()
+        return connection, {"Authorization": "Bearer " + connection["token"]}
+
+    read_only, reader = issue("Consulta")
+    _, note_writer = issue("Organizador", write_notes=True)
+    _, task_writer = issue("Agenda", write_tasks=True)
+    assert "token" not in client.get(connections, headers=ana).json()[0]
+    assert client.get(connections, headers=reader).status_code == 401
+    assert client.delete(f"{connections}/{read_only['id']}", headers=headers("bia")).status_code == 404
+    assert client.get(memories).status_code == 401
+    assert client.post(memories, json=payload, headers=reader).status_code == 403
+    assert client.post(memories, json=payload, headers=task_writer).status_code == 403
+
+    created = client.post(memories, json=payload, headers=note_writer)
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    note_url = f"{memories}/{note_id}"
+    assert client.put(note_url, json={"title": "Parcial"}, headers=note_writer).status_code == 422
+    replaced = client.put(note_url, json={**payload, "content": "Enviar um resumo em tópicos."}, headers=note_writer)
+    assert replaced.status_code == 200, replaced.text
+    assert client.post(note_url + "/links", json={"target_id": body_match["id"]}, headers=note_writer).status_code == 200
+    assert client.post(note_url + "/tasks", json={"description": "Planejar sprint"}, headers=note_writer).status_code == 403
+    task = client.post(note_url + "/tasks", json={"description": "Planejar sprint"}, headers=task_writer)
+    assert task.status_code == 201, task.text
+    task_url = f"{note_url}/tasks/{task.json()['tasks'][0]['id']}"
+    result = client.put(task_url, json={
+        "description": "Planejar sprint", "priority": "medium", "completed": True, "due_date": None,
+    }, headers=task_writer)
+    assert result.status_code == 200 and result.json()["tasks"][0]["completed"]
+
+    result = client.get(memories, params={"q": "Quasar"}, headers=reader)
+    assert result.status_code == 200, result.text
+    assert [match["id"] for match in result.json()] == [note_id, body_match["id"]]
+    assert len(client.get(memories, params={"limit": 1, "offset": 1}, headers=reader).json()) == 1
+    assert client.get(memories, params={"q": "sprint"}, headers=reader).json()[0]["id"] == note_id
+    for inaccessible in (private, shared):
+        assert client.get(f"{memories}/{inaccessible['id']}", headers=reader).status_code == 404
+    assert client.get(note_url, headers=reader).json()["connections"] == [body_match["id"]]
+    history = client.get(f"{human_notes}/{note_id}", headers=ana).json()["history"]
+    assert {entry["agent_name"] for entry in history} == {"Organizador", "Agenda"}
+
+    assert client.delete(f"{connections}/{read_only['id']}", headers=ana).status_code == 204
+    assert client.get(memories, headers=reader).status_code == 401
+    db_admin.execute("update neuranote.agent_connections set expires_at=now() where owner_id=%s",
+                     (identities["ana"].id,))
+    assert client.get(memories, headers=note_writer).status_code == 401
+
+
 def test_account_profile_and_welcome(setup, db_admin, monkeypatch):
     client, identities = setup
     assert client.get(BASE + "/users/me").status_code == 401

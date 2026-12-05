@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { request } from "@/lib/api";
 import { errorText, useStore, type User } from "@/store/useStore";
 import { toast } from "sonner";
+import { AgentConnections } from "./AgentConnections";
 
 export function AccountPanel() {
   const { user, setUser, logout } = useStore();
@@ -58,6 +59,7 @@ export function AccountPanel() {
           <Button type="button" variant="outline" onClick={logout} disabled={busy}>Sair</Button>
         </div>
       </form>
+      <AgentConnections key={user.id} />
       <div className="detail-section max-w-xl space-y-3">
         <h2>Excluir conta</h2>
         <p className="text-sm text-muted-foreground">As notas pessoais e seus anexos serão excluídos. Notas compartilhadas permanecem com a organização.</p>

@@ -7,6 +7,7 @@ flowchart LR
     R[React na Vercel] -->|Login| A[Supabase Auth]
     A -->|OAuth| G[Google]
     R -->|HTTP com token| F[FastAPI no Render]
+    I[IA pessoal do usuário] -->|HTTP com chave revogável| F
     F -->|Valida sessão| A
     F -->|Consultas com Psycopg| P[PostgreSQL]
     F -->|Anexos autorizados| S[Supabase Storage]
@@ -24,6 +25,32 @@ As [rotas de notas](../backend/routes/workspace_notes.py) validam o corpo da req
 Cada tarefa, anexo e ligação pertence a uma nota. Excluir uma nota remove esses registros pelas chaves estrangeiras. Para anexar um arquivo, o servidor verifica acesso de escrita, aceita as extensões do formulário e limita o tamanho a 10 MB. O bucket é privado, e baixar um anexo exige autorização para acessar a nota correspondente. A remoção do registro enfileira a limpeza do arquivo no Storage.
 
 **Demonstração.** Crie a nota “Apresentação” com o texto `Veja [[Referências]]`. Abra o grafo, siga a ligação, volte à nota, anexe um TXT e baixe o arquivo. Mostre a diferença entre o registro no PostgreSQL e o objeto no Storage.
+
+## Integração com a IA pessoal
+
+O NeuraNote usa as próprias notas pessoais como memória. Uma nota de **Preferências** pode registrar que o usuário prefere resumos em tópicos. Uma de **Projetos** pode guardar decisões, responsáveis e próximos passos. A IA pode relacionar essas notas com `[[Título]]` ou por ID. Quando houver uma data ou ação a acompanhar, ela pode criar uma tarefa na nota correspondente. As alterações aparecem na interface e o histórico identifica a conexão que as fez. Use **Atualizar notas** para recarregar mudanças externas durante uma sessão aberta.
+
+1. Aplique a [migração de conexões](../supabase/migrations/20261205210658_agent_connections.sql) com as demais migrações e inicie o backend. A tabela fica no esquema privado do NeuraNote.
+2. Em **Conta → IA pessoal**, dê um nome à conexão. A leitura cobre as notas e tarefas do espaço pessoal. A edição de notas e a edição de tarefas são permissões opcionais e independentes.
+3. Copie o endereço da API e a chave exibida ao criar a conexão. Configure a chave como segredo no cliente HTTP da IA, usando o cabeçalho `Authorization: Bearer <chave>`. Cada chave expira em 30 dias e pode ser revogada a qualquer momento na tela Conta. O banco guarda somente o hash da chave.
+4. Para recuperar contexto, procure por termos específicos e abra a nota pelo ID retornado. Exemplo local em PowerShell, depois de configurar a chave na variável `NEURANOTE_AGENT_TOKEN` do processo:
+
+   ```powershell
+   $cabecalho = @{ Authorization = "Bearer $env:NEURANOTE_AGENT_TOKEN" }
+   Invoke-RestMethod 'http://localhost:8000/api/v1/agents/notes?q=neuranote&limit=5' -Headers $cabecalho
+   ```
+
+A busca lexical aceita `q`, `limit` (1 a 30) e `offset`. Em `q`, os termos são buscados como palavras. Título, palavras-chave e categoria têm mais peso que o corpo da nota e as descrições das tarefas. Empates favorecem as notas atualizadas mais recentemente. Sem `q`, o retorno é por ordem de atualização. A resposta traz ID, título, categoria, palavras-chave, prévia do início da nota e pontuação relativa à consulta. Leia a nota completa antes de usar a memória para decidir ou fazer uma alteração. O app atualiza as memórias à medida que notas e tarefas são salvas.
+
+| Ação | Rota após `/api/v1/agents` | Permissão |
+| --- | --- | --- |
+| Buscar memórias e listar notas recentes | `GET /notes` | Leitura |
+| Ler uma nota com suas tarefas e conexões | `GET /notes/{note_id}` | Leitura |
+| Criar ou substituir uma nota | `POST /notes` ou `PUT /notes/{note_id}` | Alteração de notas |
+| Conectar duas notas pessoais | `POST /notes/{note_id}/links` com `target_id` | Alteração de notas |
+| Criar ou substituir uma tarefa | `POST /notes/{note_id}/tasks` ou `PUT /notes/{note_id}/tasks/{task_id}` | Alteração de tarefas |
+
+Os esquemas de entrada e saída estão no OpenAPI do backend em `/docs`. Para atualizar uma nota ou tarefa, leia a versão atual e envie todos os campos editáveis no `PUT`, incluindo `due_date: null` quando a tarefa não tiver prazo. A chave opera somente nas rotas de notas da IA, dentro do espaço pessoal da conta. A sessão humana é exigida para criar, listar e revogar conexões, acessar organizações e anexos ou excluir notas e tarefas.
 
 ## Integrante 2 — cadastro, OAuth e organizações
 

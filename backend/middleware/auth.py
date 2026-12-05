@@ -8,16 +8,18 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from backend.config import settings
 
 bearer = HTTPBearer(auto_error=False)
+AGENT_TOKEN_PREFIX = "nn_agent_"
 
 
 @dataclass(frozen=True)
 class Identity:
     id: UUID
     email: str
+    agent_name: str | None = None
 
 
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    if not credentials:
+    if not credentials or credentials.credentials.startswith(AGENT_TOKEN_PREFIX):
         raise HTTPException(401, "Entre para continuar")
     try:
         response = httpx.get(

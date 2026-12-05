@@ -90,8 +90,8 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
         <PublicHeader />
         <main className="access-intro">
           <div className="access-intro-content">
-            <h1>Conhecimento <span>em rede.</span></h1>
-            <p>Conecte notas, acompanhe prazos e explore as relações entre suas ideias em um grafo interativo.</p>
+            <h1>Memória para você <span>e sua IA.</span></h1>
+            <p>Organize notas e tarefas. Conecte sua IA pessoal para registrar preferências, retomar projetos e acompanhar prazos com o seu contexto.</p>
             <Button className="demo-cta" onClick={() => toggleDemo(true)}>
               Explorar demonstração <ArrowRight aria-hidden="true" />
             </Button>

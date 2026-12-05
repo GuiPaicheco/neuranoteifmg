@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, Search, UserRound, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, RefreshCw, Search, UserRound, Users, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
 import { ActivityPanel } from "@/components/ActivityPanel";
@@ -207,7 +207,11 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
             <section className="work-panel note-list-pane">
               <div className="panel-heading collection-heading">
                 <div><h1>Notas</h1><p>{store.demo ? "Acervo de demonstração" : store.organization?.name ?? "Espaço pessoal"}</p></div>
-                {store.canWrite && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}
+                <div className="flex flex-wrap gap-2">
+                  {!store.demo && <Button variant="outline" size="icon" onClick={store.refresh} disabled={store.loading}
+                    aria-label="Atualizar notas" title="Atualizar notas"><RefreshCw aria-hidden="true" /></Button>}
+                  {store.canWrite && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}
+                </div>
               </div>
               {!selected && !store.loading && store.notes.length > 0 && (
                 <div className="collection-overview">
@@ -222,7 +226,8 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                 </div>
                 <select aria-label="Filtrar por categoria" className="work-select" value={category} onChange={(event) => setCategory(event.target.value)}>
                   <option value="">Todas</option>
-                  {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+                  {[...new Set([...CATEGORIES, ...store.notes.map((note) => note.category)])]
+                    .map((item) => <option key={item}>{item}</option>)}
                 </select>
               </div>
               {store.loading ? <div className="notes-loading" role="status"><span className="sr-only">Carregando notas…</span><div /><div /><div /></div> : (

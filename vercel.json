@@ -1,9 +1,8 @@
 {
   "cleanUrls": true,
   "rewrites": [
-    {
-      "source": "/((?!api/v1/).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/equipe", "destination": "/" },
+    { "source": "/entrar", "destination": "/" },
+    { "source": "/auth/callback", "destination": "/" }
   ]
 }

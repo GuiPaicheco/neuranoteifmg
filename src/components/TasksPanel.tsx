@@ -4,11 +4,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { dateTimeInput, formatDeadline, fromBrasilia } from "@/lib/dates";
 import { errorText, useStore, type Note, type Priority, type Task } from "@/store/useStore";
+import { AgentReferenceButton } from "./AgentReferenceButton";
 
 const priorities: Record<Priority, string> = { low: "Baixa", medium: "Média", high: "Alta" };
 
 export function TasksPanel({ note }: { note: Note }) {
-  const { canWrite, mutateNote } = useStore();
+  const { canWrite, mutateNote, organization, demo } = useStore();
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,6 +82,12 @@ export function TasksPanel({ note }: { note: Note }) {
                 </span>
               </label>
               {canWrite && <div className="flex flex-wrap gap-2">
+                {!organization && !demo && (
+                  <AgentReferenceButton label={"Copiar referência para IA da tarefa " + task.description} reference={{
+                    note_id: note.id, task_id: task.id, description: task.description,
+                    priority: task.priority, completed: task.completed, due_date: task.due_date ?? null,
+                  }} />
+                )}
                 <Button variant="ghost" disabled={busy} onClick={() => setEditing(task)}>Editar</Button>
                 <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() => {
                   if (window.confirm("Excluir esta tarefa?")) void act(() => mutateNote(note.id, "/tasks/" + task.id, "DELETE"));

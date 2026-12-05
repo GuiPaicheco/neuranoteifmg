@@ -133,6 +133,68 @@ def test_personal_agent_memory_and_permissions(setup, db_admin):
     assert client.get(memories, headers=note_writer).status_code == 401
 
 
+@pytest.mark.parametrize(("mode", "can_view", "can_edit", "can_create"), [
+    ("view", True, False, False),
+    ("edit", False, True, False),
+    ("create", False, False, True),
+    ("full", True, True, True),
+])
+def test_agent_prompt_modes_and_identity(setup, mode, can_view, can_edit, can_create):
+    client, _ = setup
+    human = headers("caio")
+    agent_api = BASE + "/agents"
+    connections = agent_api + "/connections"
+    personal_notes = BASE + "/notes"
+    payload = {"title": f"Nota {mode}", "content": "Visível no espaço pessoal", "category": "Projetos", "keywords": []}
+    note = client.post(personal_notes, json=payload, headers=human).json()
+    note_url = f"{agent_api}/notes/{note['id']}"
+    task = client.post(f"{personal_notes}/{note['id']}/tasks", json={"description": "Tarefa original"}, headers=human)
+    task_id = task.json()["tasks"][0]["id"]
+
+    issued = client.post(connections, json={"access_mode": mode}, headers=human)
+    assert issued.status_code == 201, issued.text
+    connection = issued.json()
+    agent = {"Authorization": "Bearer " + connection["token"]}
+    identified = client.put(agent_api + "/identity", json={"name": f"IA {mode}"}, headers=agent)
+    assert identified.status_code == 200, identified.text
+    assert identified.json()["id"] == connection["id"]
+    assert identified.json()["access_mode"] == mode
+    assert "token" not in identified.json()
+
+    assert client.get(agent_api + "/notes", headers=agent).status_code == (200 if can_view else 403)
+    assert client.get(note_url, headers=agent).status_code == (200 if can_view else 403)
+
+    missing_link = f"Destino {mode}"
+    edited = client.put(note_url, json={**payload, "content": f"[[{missing_link}]]"}, headers=agent)
+    assert edited.status_code == (200 if can_edit else 403), edited.text
+    if mode == "edit":
+        assert edited.json() == {"note_id": note["id"]}
+        assert missing_link not in {item["title"] for item in client.get(personal_notes, headers=human).json()}
+    edited_task = client.put(f"{note_url}/tasks/{task_id}", json={
+        "description": "Tarefa editada", "priority": "high", "completed": True, "due_date": None,
+    }, headers=agent)
+    assert edited_task.status_code == (200 if can_edit else 403), edited_task.text
+    if mode == "edit":
+        assert edited_task.json() == {"note_id": note["id"], "task_id": task_id}
+
+    created = client.post(agent_api + "/notes", json={"title": f"Criada por {mode}"}, headers=agent)
+    assert created.status_code == (201 if can_create else 403), created.text
+    created_task = client.post(note_url + "/tasks", json={"description": "Tarefa adicionada"}, headers=agent)
+    assert created_task.status_code == (201 if can_create else 403), created_task.text
+    if mode == "create":
+        assert set(created.json()) == {"note_id"}
+        assert set(created_task.json()) == {"note_id", "task_id"}
+
+    assert client.delete(f"{connections}/{connection['id']}", headers=human).status_code == 204
+    assert client.put(agent_api + "/identity", json={"name": "Revogada"}, headers=agent).status_code == 401
+    if can_create:
+        created_id = created.json().get("note_id", created.json().get("id"))
+        persisted = client.get(f"{personal_notes}/{created_id}", headers=human).json()
+        assert persisted["created_by_agent_id"] == connection["id"]
+        assert persisted["history"][0]["agent_id"] == connection["id"]
+        assert persisted["history"][0]["agent_name"] == f"IA {mode}"
+
+
 def test_account_profile_and_welcome(setup, db_admin, monkeypatch):
     client, identities = setup
     assert client.get(BASE + "/users/me").status_code == 401

@@ -48,11 +48,12 @@ class NoteRepository:
                 and lower(title)=lower(%s)""", (self.space.id, title),
         ).fetchone()
 
-    def insert(self, author, title, content, category, keywords):
+    def insert(self, author, title, content, category, keywords, agent_id=None):
         return self.db.execute(
-            f"""insert into neuranote.notes (author, {self.space.column}, title, content, category, keywords)
-                values (%s,%s,%s,%s,%s,%s) returning id""",
-            (author, self.space.id, title, content, category, keywords),
+            f"""insert into neuranote.notes
+                (author, {self.space.column}, title, content, category, keywords, created_by_agent_id)
+                values (%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (author, self.space.id, title, content, category, keywords, agent_id),
         ).fetchone()["id"]
 
     def search_memories(self, query, limit, offset):
@@ -84,6 +85,7 @@ class NoteRepository:
     def list(self, note_id=None):
         return self.db.execute(
             f"""select n.id,n.author,n.title,n.content,n.category,n.keywords,n.history,n.created_at,n.updated_at,
+                n.created_by_agent_id,
                 array(
                     select target_id from neuranote.links where source_id=n.id
                     union select source_id from neuranote.links where target_id=n.id

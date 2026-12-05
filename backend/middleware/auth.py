@@ -16,6 +16,7 @@ class Identity:
     id: UUID
     email: str
     agent_name: str | None = None
+    agent_id: UUID | None = None
 
 
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):

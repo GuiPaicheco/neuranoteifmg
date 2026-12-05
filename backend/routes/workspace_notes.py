@@ -75,7 +75,7 @@ def read_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None = 
 
 @router.post("", status_code=201)
 def create_note(data: NoteInput, user: User, db: Db, organization_id: UUID | None = None):
-    return NoteService(notes_in(db, user, organization_id, write=True), user.id, user.agent_name).save(data)
+    return NoteService(notes_in(db, user, organization_id, write=True), user).save(data)
 
 
 @router.put("/{note_id}")
@@ -84,7 +84,7 @@ def update_note(note_id: UUID, data: NoteInput, user: User, db: Db, organization
 
 
 def replace_note(note_id: UUID, data: NoteReplacement, user: Identity, db, organization_id: UUID | None = None):
-    return NoteService(notes_in(db, user, organization_id, write=True), user.id, user.agent_name).save(data, note_id)
+    return NoteService(notes_in(db, user, organization_id, write=True), user).save(data, note_id)
 
 
 @router.delete("/{note_id}", status_code=204)
@@ -100,29 +100,35 @@ def delete_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None 
 @router.post("/{note_id}/links")
 def connect(note_id: UUID, data: LinkInput, user: User, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
-    return NoteService(repo, user.id, user.agent_name).link(note_id, data.target_id)
+    return NoteService(repo, user).link(note_id, data.target_id)
 
 
 @router.post("/{note_id}/tasks", status_code=201)
 def create_task(note_id: UUID, data: TaskInput, user: User, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
-    repo.get(note_id)
-    db.execute(
-        """insert into neuranote.tasks(note_id,description,priority,completed,due_date)
-           values (%s,%s,%s,%s,%s)""", (note_id, data.description, data.priority, data.completed, data.due_date),
-    )
-    NoteService(repo, user.id, user.agent_name).history(note_id, "edited", "Tarefa adicionada")
+    add_task(repo, note_id, data, user)
     return repo.list(note_id)[0]
+
+
+def add_task(repo, note_id: UUID, data: TaskInput, user: Identity):
+    repo.get(note_id)
+    task = repo.db.execute(
+        """insert into neuranote.tasks(note_id,description,priority,completed,due_date)
+           values (%s,%s,%s,%s,%s) returning id""", (note_id, data.description, data.priority, data.completed, data.due_date),
+    ).fetchone()
+    NoteService(repo, user).history(note_id, "edited", "Tarefa adicionada")
+    return task["id"]
 
 
 @router.put("/{note_id}/tasks/{task_id}")
 def update_task(note_id: UUID, task_id: UUID, data: TaskInput, user: User, db: Db, organization_id: UUID | None = None):
-    return replace_task(note_id, task_id, data, user, db, organization_id)
-
-
-def replace_task(note_id: UUID, task_id: UUID, data: TaskReplacement, user: Identity, db,
-                 organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
+    change_task(repo, note_id, task_id, data, user)
+    return repo.list(note_id)[0]
+
+
+def change_task(repo, note_id: UUID, task_id: UUID, data: TaskReplacement, user: Identity):
+    db = repo.db
     repo.get(note_id)
     # Somente um prazo novo cria outra ocorrência. Reabrir uma tarefa reaproveita a anterior.
     result = db.execute(
@@ -142,8 +148,7 @@ def replace_task(note_id: UUID, task_id: UUID, data: TaskReplacement, user: Iden
             """update neuranote.deliveries set status='cancelled'
                where task_id=%s and occurrence<>%s and status='pending'""", (task_id, result["occurrence"]),
         )
-    NoteService(repo, user.id, user.agent_name).history(note_id, "edited", "Tarefa atualizada")
-    return repo.list(note_id)[0]
+    NoteService(repo, user).history(note_id, "edited", "Tarefa atualizada")
 
 
 @router.delete("/{note_id}/tasks/{task_id}")
@@ -152,7 +157,7 @@ def delete_task(note_id: UUID, task_id: UUID, user: User, db: Db, organization_i
     repo.get(note_id)
     if not db.execute("delete from neuranote.tasks where id=%s and note_id=%s returning id", (task_id, note_id)).fetchone():
         raise HTTPException(404, "Tarefa não encontrada")
-    NoteService(repo, user.id).history(note_id, "edited", "Tarefa excluída")
+    NoteService(repo, user).history(note_id, "edited", "Tarefa excluída")
     return repo.list(note_id)[0]
 
 
@@ -171,7 +176,7 @@ def upload(note_id: UUID, file: UploadFile, user: User, db: Db, organization_id:
         """insert into neuranote.attachments(note_id,name,file_type,size)
            values (%s,%s,%s,%s) returning id""", (note_id, name, file_type, len(content)),
     ).fetchone()
-    NoteService(repo, user.id).history(note_id, "edited", "Anexo enviado")
+    NoteService(repo, user).history(note_id, "edited", "Anexo enviado")
     storage("POST", record["id"], payload=content)
     return repo.list(note_id)[0]
 
@@ -199,5 +204,5 @@ def delete_file(note_id: UUID, file_id: UUID, user: User, db: Db, organization_i
         "delete from neuranote.attachments where id=%s and note_id=%s returning id", (file_id, note_id),
     ).fetchone():
         raise HTTPException(404, "Anexo não encontrado")
-    NoteService(repo, user.id).history(note_id, "edited", "Anexo removido")
+    NoteService(repo, user).history(note_id, "edited", "Anexo removido")
     return repo.list(note_id)[0]

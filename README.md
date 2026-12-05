@@ -2,7 +2,7 @@
 
 NeuraNote é um projeto interdisciplinar do IFMG — Campus Ibirité. O aplicativo reúne notas, tarefas e anexos em espaços pessoais e corporativos. No espaço pessoal, as notas também são a memória da IA que você conectar. Ela pode recuperar preferências, decisões e contexto de projetos e, com a sua autorização, organizar notas e atualizar tarefas. Você pode editar esse mesmo acervo pela interface e explorar os vínculos entre notas no grafo.
 
-Para conectar uma IA com suporte a chamadas HTTP, acesse **Conta → IA pessoal**, escolha as permissões e gere uma chave. O [guia da integração](docs/backend.md#integração-com-a-ia-pessoal) descreve as rotas e mostra como consultar a memória.
+Para conectar uma IA com suporte a chamadas HTTP, acesse **Conta → IA pessoal**, escolha o acesso na barra deslizante e clique em **Gerar Prompt**. O prompt explica como a IA deve se identificar e usar a API. Veja o [guia da integração](docs/backend.md#integração-com-a-ia-pessoal).
 
 ## Rodar localmente
 

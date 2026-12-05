@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { CategoryBadge } from "./NotesList";
 import { TasksPanel } from "./TasksPanel";
+import { AgentReferenceButton } from "./AgentReferenceButton";
 import { formatDeadline } from "@/lib/dates";
 import { errorText, useStore, type Note } from "@/store/useStore";
 
@@ -19,7 +20,7 @@ interface Props {
 export type NoteTab = "note" | "tasks" | "files" | "links";
 
 export function NoteDetail({ note, initialTab, onEdit, onClose }: Props) {
-  const { user, organization, canWrite, notes, select, mutateNote, deleteNote, downloadFile, link } = useStore();
+  const { user, organization, canWrite, notes, select, mutateNote, deleteNote, downloadFile, link, demo } = useStore();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -46,6 +47,12 @@ export function NoteDetail({ note, initialTab, onEdit, onClose }: Props) {
       <div className="note-actions">
         <Button variant="ghost" onClick={onClose}><ArrowLeft aria-hidden="true" /> Voltar às notas</Button>
         <div className="flex flex-wrap gap-2">
+          {!organization && !demo && (
+            <AgentReferenceButton label="Copiar referência da nota para IA" reference={{
+              note_id: note.id, title: note.title, content: note.content,
+              category: note.category, keywords: note.keywords,
+            }} />
+          )}
           {canWrite && <Button variant="outline" onClick={onEdit}><Pencil aria-hidden="true" /> Editar</Button>}
           {canDelete && <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() => {
             if (window.confirm("Excluir esta nota, suas tarefas e seus anexos?")) void act(() => deleteNote(note.id));

@@ -1,30 +1,45 @@
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from secrets import token_urlsafe
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from backend.middleware.auth import AGENT_TOKEN_PREFIX, Identity
 from backend.routes import workspace_notes as notes
 from backend.routes.workspace_notes import Db, LinkInput, NoteInput, NoteReplacement, TaskInput, TaskReplacement, User
+from backend.services.workspace_notes import NoteService
 
 router = APIRouter(prefix="/agents", tags=["IA pessoal"])
 agent_bearer = HTTPBearer(auto_error=False, scheme_name="AgentKey")
-CONNECTION_FIELDS = "id, name, write_notes, write_tasks, created_at, expires_at"
+CONNECTION_FIELDS = "id, name, access_mode, write_notes, write_tasks, created_at, expires_at"
+AccessMode = Literal["view", "edit", "create", "full"]
+AgentName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class ConnectionInput(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    model_config = ConfigDict(extra="forbid")
+    access_mode: AccessMode
+
+
+class LegacyConnectionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: AgentName
     write_notes: bool = False
     write_tasks: bool = False
 
 
-class Connection(ConnectionInput):
+class AgentIdentification(BaseModel):
+    name: AgentName
+
+
+class Connection(LegacyConnectionInput):
     id: UUID
+    access_mode: AccessMode | None
     created_at: datetime
     expires_at: datetime
 
@@ -52,6 +67,35 @@ class AgentNote(NoteInput):
     connections: list[UUID]
     tasks: list[AgentTask]
     updated_at: datetime
+    created_by_agent_id: UUID | None
+
+
+class WriteReceipt(BaseModel):
+    note_id: UUID
+    task_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class AgentAccess:
+    actor: Identity
+    mode: AccessMode | None
+    write_notes: bool
+    write_tasks: bool
+
+    @property
+    def can_view(self):
+        return self.mode in (None, "view", "full")
+
+    def require(self, operation, *, legacy_write=False):
+        allowed = self.mode in ("full", operation) if self.mode else operation == "view" or legacy_write
+        if not allowed:
+            raise HTTPException(403, "Esta conexão não tem permissão para esta operação")
+
+    def note_result(self, note):
+        return note if self.can_view else {"note_id": note["id"]}
+
+    def task_result(self, repo, note_id, task_id):
+        return repo.list(note_id)[0] if self.can_view else {"note_id": note_id, "task_id": task_id}
 
 
 @router.get("/connections", response_model=list[Connection])
@@ -63,15 +107,18 @@ def list_connections(user: User, db: Db):
 
 
 @router.post("/connections", status_code=201, response_model=IssuedConnection)
-def create_connection(data: ConnectionInput, user: User, db: Db, response: Response):
+def create_connection(data: ConnectionInput | LegacyConnectionInput, user: User, db: Db, response: Response):
     profile = db.execute("select id from neuranote.profiles where id=%s for key share", (user.id,)).fetchone()
     if not profile:
         raise HTTPException(404, "Perfil indisponível")
     token = AGENT_TOKEN_PREFIX + token_urlsafe(32)
+    legacy = isinstance(data, LegacyConnectionInput)
     connection = db.execute(
-        f"""insert into neuranote.agent_connections (owner_id, name, token_hash, write_notes, write_tasks)
-            values (%s, %s, %s, %s, %s) returning {CONNECTION_FIELDS}""",
-        (user.id, data.name, sha256(token.encode()).hexdigest(), data.write_notes, data.write_tasks),
+        f"""insert into neuranote.agent_connections
+            (owner_id, name, token_hash, access_mode, write_notes, write_tasks)
+            values (%s, %s, %s, %s, %s, %s) returning {CONNECTION_FIELDS}""",
+        (user.id, data.name if legacy else "IA sem identificação", sha256(token.encode()).hexdigest(),
+         None if legacy else data.access_mode, legacy and data.write_notes, legacy and data.write_tasks),
     ).fetchone()
     response.headers["Cache-Control"] = "no-store"
     return {**connection, "token": token}
@@ -88,63 +135,83 @@ def revoke_connection(connection_id: UUID, user: User, db: Db):
     return Response(status_code=204)
 
 
-def authorize_agent(permission=None):
-    def authorize(db: Db, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(agent_bearer)]):
-        token = credentials.credentials if credentials else ""
-        connection = None
-        if token.startswith(AGENT_TOKEN_PREFIX) and len(token) == len(AGENT_TOKEN_PREFIX) + 43:
-            connection = db.execute(
-                """select owner_id, name, write_notes, write_tasks from neuranote.agent_connections
-                   where token_hash=%s and expires_at > now()""",
-                (sha256(token.encode()).hexdigest(),),
-            ).fetchone()
-        if not connection:
-            raise HTTPException(401, "Chave da IA inválida ou expirada", headers={"WWW-Authenticate": "Bearer"})
-        if permission and not connection[permission]:
-            raise HTTPException(403, "Esta conexão não tem permissão para essa alteração")
-        return Identity(connection["owner_id"], "", agent_name=connection["name"])
-    return authorize
+def authorize_agent(db: Db, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(agent_bearer)]):
+    token = credentials.credentials if credentials else ""
+    connection = None
+    if token.startswith(AGENT_TOKEN_PREFIX) and len(token) == len(AGENT_TOKEN_PREFIX) + 43:
+        connection = db.execute(
+            """select id, owner_id, name, access_mode, write_notes, write_tasks from neuranote.agent_connections
+               where token_hash=%s and expires_at > now()""",
+            (sha256(token.encode()).hexdigest(),),
+        ).fetchone()
+    if not connection:
+        raise HTTPException(401, "Chave da IA inválida ou expirada", headers={"WWW-Authenticate": "Bearer"})
+    actor = Identity(connection["owner_id"], "", agent_name=connection["name"], agent_id=connection["id"])
+    return AgentAccess(actor, connection["access_mode"], connection["write_notes"], connection["write_tasks"])
 
 
-Agent = Annotated[Identity, Depends(authorize_agent())]
-NoteWriter = Annotated[Identity, Depends(authorize_agent("write_notes"))]
-TaskWriter = Annotated[Identity, Depends(authorize_agent("write_tasks"))]
+Agent = Annotated[AgentAccess, Depends(authorize_agent)]
+
+
+@router.put("/identity", response_model=Connection)
+def identify_agent(data: AgentIdentification, agent: Agent, db: Db):
+    """Registra o nome da IA na conexão autenticada e devolve seu identificador estável."""
+    connection = db.execute(
+        f"update neuranote.agent_connections set name=%s where id=%s returning {CONNECTION_FIELDS}",
+        (data.name, agent.actor.agent_id),
+    ).fetchone()
+    if not connection:
+        raise HTTPException(401, "Chave da IA inválida ou expirada", headers={"WWW-Authenticate": "Bearer"})
+    return connection
 
 
 @router.get("/notes", response_model=list[MemoryMatch])
 def find_memories(agent: Agent, db: Db, q: Annotated[str | None, Query(max_length=200)] = None,
                   limit: Annotated[int, Query(ge=1, le=30)] = 10, offset: Annotated[int, Query(ge=0)] = 0):
     """Busca memórias no espaço pessoal. Sem consulta, retorna as notas mais recentes."""
-    return notes.notes_in(db, agent, None).search_memories((q or "").strip() or None, limit, offset)
+    agent.require("view")
+    return notes.notes_in(db, agent.actor, None).search_memories((q or "").strip() or None, limit, offset)
 
 
 @router.get("/notes/{note_id}", response_model=AgentNote)
 def read_note(note_id: UUID, agent: Agent, db: Db):
-    return notes.read_note(note_id, agent, db)
+    agent.require("view")
+    return notes.read_note(note_id, agent.actor, db)
 
 
-@router.post("/notes", status_code=201, response_model=AgentNote)
-def create_note(data: NoteInput, agent: NoteWriter, db: Db):
-    return notes.create_note(data, agent, db)
+@router.post("/notes", status_code=201, response_model=AgentNote | WriteReceipt, response_model_exclude_none=True)
+def create_note(data: NoteInput, agent: Agent, db: Db):
+    agent.require("create", legacy_write=agent.write_notes)
+    return agent.note_result(notes.create_note(data, agent.actor, db))
 
 
-@router.put("/notes/{note_id}", response_model=AgentNote)
-def replace_note(note_id: UUID, data: NoteReplacement, agent: NoteWriter, db: Db):
+@router.put("/notes/{note_id}", response_model=AgentNote | WriteReceipt, response_model_exclude_none=True)
+def replace_note(note_id: UUID, data: NoteReplacement, agent: Agent, db: Db):
     """Substitui título, conteúdo, categoria e palavras-chave. Envie todos os campos."""
-    return notes.replace_note(note_id, data, agent, db)
+    agent.require("edit", legacy_write=agent.write_notes)
+    repo = notes.notes_in(db, agent.actor, None, write=True)
+    saved = NoteService(repo, agent.actor).save(data, note_id, can_create=agent.mode != "edit")
+    return agent.note_result(saved)
 
 
-@router.post("/notes/{note_id}/links", response_model=AgentNote)
-def connect_notes(note_id: UUID, data: LinkInput, agent: NoteWriter, db: Db):
-    return notes.connect(note_id, data, agent, db)
+@router.post("/notes/{note_id}/links", response_model=AgentNote | WriteReceipt, response_model_exclude_none=True)
+def connect_notes(note_id: UUID, data: LinkInput, agent: Agent, db: Db):
+    agent.require("edit", legacy_write=agent.write_notes)
+    return agent.note_result(notes.connect(note_id, data, agent.actor, db))
 
 
-@router.post("/notes/{note_id}/tasks", status_code=201, response_model=AgentNote)
-def create_task(note_id: UUID, data: TaskInput, agent: TaskWriter, db: Db):
-    return notes.create_task(note_id, data, agent, db)
+@router.post("/notes/{note_id}/tasks", status_code=201, response_model=AgentNote | WriteReceipt, response_model_exclude_none=True)
+def create_task(note_id: UUID, data: TaskInput, agent: Agent, db: Db):
+    agent.require("create", legacy_write=agent.write_tasks)
+    repo = notes.notes_in(db, agent.actor, None, write=True)
+    task_id = notes.add_task(repo, note_id, data, agent.actor)
+    return agent.task_result(repo, note_id, task_id)
 
 
-@router.put("/notes/{note_id}/tasks/{task_id}", response_model=AgentNote)
-def replace_task(note_id: UUID, task_id: UUID, data: TaskReplacement, agent: TaskWriter, db: Db):
+@router.put("/notes/{note_id}/tasks/{task_id}", response_model=AgentNote | WriteReceipt, response_model_exclude_none=True)
+def replace_task(note_id: UUID, task_id: UUID, data: TaskReplacement, agent: Agent, db: Db):
     """Substitui descrição, prioridade, conclusão e prazo. Envie todos os campos."""
-    return notes.replace_task(note_id, task_id, data, agent, db)
+    agent.require("edit", legacy_write=agent.write_tasks)
+    repo = notes.notes_in(db, agent.actor, None, write=True)
+    notes.change_task(repo, note_id, task_id, data, agent.actor)
+    return agent.task_result(repo, note_id, task_id)

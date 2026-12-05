@@ -30,10 +30,11 @@ Cada tarefa, anexo e ligação pertence a uma nota. Excluir uma nota remove esse
 
 O NeuraNote usa as próprias notas pessoais como memória. Uma nota de **Preferências** pode registrar que o usuário prefere resumos em tópicos. Uma de **Projetos** pode guardar decisões, responsáveis e próximos passos. A IA pode relacionar essas notas com `[[Título]]` ou por ID. Quando houver uma data ou ação a acompanhar, ela pode criar uma tarefa na nota correspondente. As alterações aparecem na interface e o histórico identifica a conexão que as fez. Use **Atualizar notas** para recarregar mudanças externas durante uma sessão aberta.
 
-1. Aplique a [migração de conexões](../supabase/migrations/20261205211917_agent_connections.sql) com as demais migrações e inicie o backend. A tabela fica no esquema privado do NeuraNote.
-2. Em **Conta → IA pessoal**, dê um nome à conexão. A leitura cobre as notas e tarefas do espaço pessoal. A edição de notas e a edição de tarefas são permissões opcionais e independentes.
-3. Copie o endereço da API e a chave exibida ao criar a conexão. Configure a chave como segredo no cliente HTTP da IA, usando o cabeçalho `Authorization: Bearer <chave>`. Cada chave expira em 30 dias e pode ser revogada a qualquer momento na tela Conta. O banco guarda somente o hash da chave.
-4. Para recuperar contexto, procure por termos específicos e abra a nota pelo ID retornado. Exemplo local em PowerShell, depois de configurar a chave na variável `NEURANOTE_AGENT_TOKEN` do processo:
+1. Aplique as migrações do Supabase e inicie o backend. As conexões ficam no esquema privado.
+2. Em **Conta → IA pessoal**, escolha **Visualizar**, **Editar**, **Criar** ou **Editar/Criar/Visualizar** e clique em **Gerar Prompt**. As três primeiras opções concedem apenas a operação indicada. Se precisar entregar à IA os IDs e campos de uma nota ou tarefa específica, use **Copiar referência** no item.
+3. Copie o prompt para a ferramenta de IA. Ele inclui a URL, os exemplos para o nível escolhido e uma chave privada transmitida à API como `Authorization: Bearer <chave>`. Cada chave expira em 30 dias e pode ser revogada na tela Conta. O banco guarda somente seu hash.
+4. A IA usa `PUT /identity` com `{"name":"Nome da IA"}` antes de trabalhar com o acervo. O nome aparece na tela Conta e no histórico. Gere um prompt para cada IA que quiser distinguir. Cada conexão tem um ID próprio, que permanece registrado como a origem das notas criadas e no histórico das operações, inclusive após revogar a chave.
+5. Nos modos com leitura, procure por termos específicos e abra a nota pelo ID retornado. Exemplo local em PowerShell, com a chave na variável `NEURANOTE_AGENT_TOKEN`:
 
    ```powershell
    $cabecalho = @{ Authorization = "Bearer $env:NEURANOTE_AGENT_TOKEN" }
@@ -44,13 +45,16 @@ A busca lexical aceita `q`, `limit` (1 a 30) e `offset`. Em `q`, os termos são 
 
 | Ação | Rota após `/api/v1/agents` | Permissão |
 | --- | --- | --- |
-| Buscar memórias e listar notas recentes | `GET /notes` | Leitura |
-| Ler uma nota com suas tarefas e conexões | `GET /notes/{note_id}` | Leitura |
-| Criar ou substituir uma nota | `POST /notes` ou `PUT /notes/{note_id}` | Alteração de notas |
-| Conectar duas notas pessoais | `POST /notes/{note_id}/links` com `target_id` | Alteração de notas |
-| Criar ou substituir uma tarefa | `POST /notes/{note_id}/tasks` ou `PUT /notes/{note_id}/tasks/{task_id}` | Alteração de tarefas |
+| Informar o nome da própria IA | `PUT /identity` com `name` | Todos os níveis |
+| Buscar memórias e listar notas recentes | `GET /notes` | Visualizar ou acesso completo |
+| Ler uma nota com suas tarefas e conexões | `GET /notes/{note_id}` | Visualizar ou acesso completo |
+| Criar uma nota | `POST /notes` | Criar ou acesso completo |
+| Editar uma nota | `PUT /notes/{note_id}` | Editar ou acesso completo |
+| Conectar duas notas pessoais | `POST /notes/{note_id}/links` com `target_id` | Editar ou acesso completo |
+| Criar uma tarefa | `POST /notes/{note_id}/tasks` | Criar ou acesso completo |
+| Editar uma tarefa | `PUT /notes/{note_id}/tasks/{task_id}` | Editar ou acesso completo |
 
-Os esquemas de entrada e saída estão no OpenAPI do backend em `/docs`. Para atualizar uma nota ou tarefa, leia a versão atual e envie todos os campos editáveis no `PUT`, incluindo `due_date: null` quando a tarefa não tiver prazo. A chave opera somente nas rotas de notas da IA, dentro do espaço pessoal da conta. A sessão humana é exigida para criar, listar e revogar conexões, acessar organizações e anexos ou excluir notas e tarefas.
+Os esquemas de entrada e saída estão no OpenAPI do backend em `/docs`. Para atualizar uma nota ou tarefa, envie todos os campos editáveis no `PUT`, incluindo `due_date: null` quando a tarefa não tiver prazo. As operações dos modos **Editar** e **Criar** devolvem somente os IDs dos itens afetados. Ao editar uma nota no modo **Editar**, referências `[[Título]]` geram vínculos apenas com notas de destino existentes. A chave opera dentro do espaço pessoal. A sessão humana é exigida para gerenciar conexões, acessar organizações e anexos ou excluir notas e tarefas.
 
 ## Integrante 2 — cadastro, OAuth e organizações
 

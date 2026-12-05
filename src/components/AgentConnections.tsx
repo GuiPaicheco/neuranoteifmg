@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { agentAccessOptions, buildAgentPrompt, type AgentAccessMode } from "@/lib/agentPrompt";
 import { agentApiUrl, request } from "@/lib/api";
 import { formatDeadline } from "@/lib/dates";
 import { errorText } from "@/store/useStore";
@@ -9,6 +10,7 @@ import { errorText } from "@/store/useStore";
 type Connection = {
   id: string;
   name: string;
+  access_mode: AgentAccessMode | null;
   write_notes: boolean;
   write_tasks: boolean;
   expires_at: string;
@@ -16,10 +18,13 @@ type Connection = {
 
 export function AgentConnections() {
   const [connections, setConnections] = useState<Connection[] | null>(null);
-  const [token, setToken] = useState<{ id: string; value: string } | null>(null);
+  const [accessIndex, setAccessIndex] = useState(0);
+  const [prompt, setPrompt] = useState<{ id: string; value: string } | null>(null);
+  const [copyMessage, setCopyMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const access = agentAccessOptions[accessIndex];
 
   useEffect(() => {
     let active = true;
@@ -31,25 +36,32 @@ export function AgentConnections() {
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
     setBusy(true);
     setError("");
+    setCopyMessage("");
     try {
-      const { token: value, ...connection } = await request<Connection & { token: string }>(
-        "/agents/connections", "POST", {
-          name: values.get("name"),
-          write_notes: values.has("write_notes"),
-          write_tasks: values.has("write_tasks"),
-        },
+      const { token, ...connection } = await request<Connection & { token: string }>(
+        "/agents/connections", "POST", { access_mode: access.mode },
       );
       setConnections((items) => [connection, ...(items ?? [])]);
-      setToken({ id: connection.id, value });
-      form.reset();
+      setPrompt({
+        id: connection.id,
+        value: buildAgentPrompt(agentApiUrl, token, access.mode, formatDeadline(connection.expires_at) + " (Brasília)"),
+      });
     } catch (reason) {
       setError(errorText(reason));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function copyPrompt() {
+    if (!prompt) return;
+    try {
+      await navigator.clipboard.writeText(prompt.value);
+      setCopyMessage("Prompt copiado.");
+    } catch {
+      setCopyMessage("Selecione o texto e copie com Ctrl+C.");
     }
   }
 
@@ -59,7 +71,7 @@ export function AgentConnections() {
     try {
       await request("/agents/connections/" + id, "DELETE");
       setConnections((items) => (items ?? []).filter((connection) => connection.id !== id));
-      setToken((shown) => shown?.id === id ? null : shown);
+      setPrompt((shown) => shown?.id === id ? null : shown);
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -71,32 +83,39 @@ export function AgentConnections() {
     <section className="detail-section max-w-xl space-y-4" aria-labelledby="agent-connections-heading">
       <h2 id="agent-connections-heading">IA pessoal</h2>
       <p className="text-sm text-muted-foreground">
-        Cada chave permite consultar todas as notas e tarefas do seu espaço pessoal e expira em 30 dias.
-        Escolha as ações que a IA também pode executar.
+        Escolha o que sua IA pode fazer no espaço pessoal e gere um prompt com as instruções da API.
       </p>
       {connections && (
-        <form className="space-y-3" onSubmit={create}>
+        <form className="space-y-4" onSubmit={create}>
           <div>
-            <Label htmlFor="agent-name">Nome da conexão</Label>
-            <Input id="agent-name" name="name" placeholder="Meu assistente" required maxLength={100} />
+            <Label htmlFor="agent-access">Controle da IA</Label>
+            <input id="agent-access" className="mt-3 block w-full accent-primary" type="range"
+              min={0} max={3} step={1} value={accessIndex} aria-valuetext={access.label}
+              aria-describedby="agent-access-description" disabled={busy}
+              onChange={(event) => setAccessIndex(event.currentTarget.valueAsNumber)} />
+            <div className="mt-1 grid grid-cols-4 gap-1 text-xs text-muted-foreground" aria-hidden="true">
+              {agentAccessOptions.map((option, index) => (
+                <span key={option.mode} className={
+                  "[overflow-wrap:anywhere] text-center first:text-left last:text-right" +
+                  (index === accessIndex ? " font-semibold text-foreground" : "")
+                }>{option.label}</span>
+              ))}
+            </div>
+            <p id="agent-access-description" className="mt-2 text-sm text-muted-foreground">{access.description}</p>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="write_notes" /> Criar, editar e conectar notas
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="write_tasks" /> Criar e atualizar tarefas
-          </label>
-          <Button disabled={busy}>Gerar chave</Button>
+          <Button disabled={busy}>Gerar Prompt</Button>
         </form>
       )}
-      {token && (
+      {prompt && (
         <div className="space-y-2 rounded-md border p-3">
-          <p role="status" className="text-sm">Copie a chave agora e salve-a como segredo na sua ferramenta de IA. Ela é exibida só aqui.</p>
-          <Label htmlFor="agent-api-url">Endereço da API</Label>
-          <Input id="agent-api-url" readOnly value={agentApiUrl} onFocus={(event) => event.currentTarget.select()} />
-          <Label htmlFor="agent-token">Chave da conexão</Label>
-          <Input id="agent-token" className="font-mono" readOnly value={token.value} onFocus={(event) => event.currentTarget.select()} />
-          <Button type="button" variant="outline" onClick={() => setToken(null)}>Ocultar chave</Button>
+          <p className="text-sm">O prompt contém uma chave privada válida por 30 dias. Compartilhe-o apenas com a IA escolhida.</p>
+          <Label htmlFor="generated-agent-prompt">Prompt para sua IA</Label>
+          <Textarea id="generated-agent-prompt" className="font-mono text-xs" readOnly rows={9} value={prompt.value} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => void copyPrompt()}>Copiar prompt</Button>
+            <Button type="button" variant="outline" onClick={() => setPrompt(null)}>Fechar prompt</Button>
+          </div>
+          {copyMessage && <p role="status" className="text-sm">{copyMessage}</p>}
         </div>
       )}
       {connections && connections.length > 0 && (
@@ -106,8 +125,10 @@ export function AgentConnections() {
               <div className="min-w-0">
                 <strong className="break-words">{connection.name}</strong>
                 <p className="text-sm text-muted-foreground">
-                  {["Leitura", connection.write_notes && "Alteração de notas", connection.write_tasks && "Alteração de tarefas"]
-                    .filter(Boolean).join(" · ")}
+                  {connection.access_mode
+                    ? agentAccessOptions.find((option) => option.mode === connection.access_mode)?.label
+                    : ["Visualizar", connection.write_notes && "Alteração de notas", connection.write_tasks && "Alteração de tarefas"]
+                      .filter(Boolean).join(" · ")}
                 </p>
                 <p className="text-sm text-muted-foreground">Validade até {formatDeadline(connection.expires_at)}</p>
               </div>

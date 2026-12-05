@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Minus, Network, Plus, RotateCcw, Workflow } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { CategoryBadge } from "./NotesList";
-import { branchIds, graphLayout, type GraphMode, type Point } from "@/lib/graphLayout";
+import { branchIds, graphLayout, type GraphMode, type GraphOrganization, type Point } from "@/lib/graphLayout";
+import { placeGraphLabels } from "@/lib/graphLabels";
 import { useStore } from "@/store/useStore";
 
 type Offsets = Record<string, Point>;
-type Layouts = Record<GraphMode, Offsets>;
+type LayoutKey = GraphMode | `${GraphMode}-themes`;
+type Layouts = Record<LayoutKey, Offsets> & { organization?: GraphOrganization };
 type Camera = { pan: Point; zoom: number };
 type Drag = {
   pointerId: number;
@@ -19,6 +25,8 @@ type Drag = {
 };
 
 const origin = { x: 0, y: 0 };
+const minZoom = .2;
+const maxZoom = 32;
 const initialCamera = { pan: origin, zoom: 1 };
 const modes = [
   { id: "constellation", label: "Constelação", icon: Network },
@@ -30,7 +38,7 @@ const arrows: Record<string, Point> = {
 };
 
 function zoomAt(current: Camera, factor: number, anchor = origin): Camera {
-  const zoom = Math.max(.4, Math.min(3.5, current.zoom * factor));
+  const zoom = Math.max(minZoom, Math.min(maxZoom, current.zoom * factor));
   const ratio = zoom / current.zoom;
   return {
     zoom,
@@ -42,13 +50,27 @@ function zoomAt(current: Camera, factor: number, anchor = origin): Camera {
 }
 
 function loadLayouts(key: string): Layouts {
+  const defaults = { constellation: {}, tree: {}, "constellation-themes": {}, "tree-themes": {} };
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (saved?.constellation && saved?.tree) return saved;
+    if (saved?.constellation && saved?.tree) return { ...defaults, ...saved };
   } catch {
     // O grafo pode ser usado mesmo quando o navegador bloqueia o armazenamento.
   }
-  return { constellation: {}, tree: {} };
+  return defaults;
+}
+
+function graphBounds(positions: Record<string, Point>, offsets: Offsets = {}) {
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const [id, point] of Object.entries(positions)) {
+    const shift = offsets[id] ?? origin;
+    const x = point.x + shift.x, y = point.y + shift.y;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  return Number.isFinite(left) ? { left, right, top, bottom } : { left: 0, right: 0, top: 0, bottom: 0 };
 }
 
 export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
@@ -61,22 +83,22 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
   const [camera, setCamera] = useState<Camera>(initialCamera);
   const [size, setSize] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [measure] = useState(() => {
+    const context = document.createElement("canvas").getContext("2d");
+    if (context) context.font = '500 13px Inter, sans-serif';
+    return (title: string) => context?.measureText(title).width ?? title.length * 7;
+  });
   const stage = useRef<HTMLDivElement>(null);
   const activeDrag = useRef<Drag | null>(null);
-  const offsets = layouts[mode];
-  const layout = useMemo(() => graphLayout(notes, mode), [notes, mode]);
+  const touches = useRef(new Map<number, Point>());
+  const pinching = useRef(false);
+  const organization = layouts.organization ?? "connections";
+  const layoutKey: LayoutKey = organization === "themes" ? `${mode}-themes` : mode;
+  const offsets = layouts[layoutKey];
+  const layout = useMemo(() => graphLayout(notes, mode, organization), [notes, mode, organization]);
   const focused = notes.find((note) => note.id === focusId) ?? notes.find((note) => note.id === layout.center);
   const neighbors = layout.neighbors.get(focused?.id ?? "");
-  const bounds = useMemo(() => {
-    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
-    for (const { x, y } of Object.values(layout.positions)) {
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
-    }
-    return notes.length ? { left, right, top, bottom } : { left: 0, right: 0, top: 0, bottom: 0 };
-  }, [layout, notes.length]);
+  const bounds = useMemo(() => graphBounds(layout.positions), [layout.positions]);
   const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
   const fit = Math.min(1.55, Math.max(.08, Math.min(
     (size.x - (mode === "tree" ? 146 : 80)) / Math.max(260, bounds.right - bounds.left),
@@ -87,10 +109,17 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
     const { x, y } = layout.positions[id];
     const delta = offsets[id] ?? origin;
     return [id, {
-      x: size.x / 2 + camera.pan.x + (x + delta.x - center.x) * scale - (mode === "tree" ? 36 : 0),
+      x: size.x / 2 + camera.pan.x + (x + delta.x - center.x) * scale,
       y: size.y / 2 + camera.pan.y + (y + delta.y - center.y) * scale,
     }];
   }));
+  const labels = placeGraphLabels(notes.map((note) => ({
+    id: note.id, title: note.title, point: screen[note.id],
+    priority: (note.id === focused?.id ? 100 : neighbors?.has(note.id) ? 30 : 0) +
+      Math.min(10, layout.neighbors.get(note.id)?.size ?? 0),
+  })), size, mode, camera.zoom, measure);
+  const selectedLabel = focused && labels[focused.id];
+  const selectedPoint = focused && screen[focused.id];
 
   useEffect(() => {
     const viewport = stage.current;
@@ -100,7 +129,7 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
     });
     observer.observe(viewport);
     function wheel(event: WheelEvent) {
-      if (event.ctrlKey || event.metaKey || activeDrag.current) return;
+      if (event.ctrlKey || event.metaKey || activeDrag.current || pinching.current) return;
       event.preventDefault();
       const rect = viewport!.getBoundingClientRect();
       const anchor = { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 };
@@ -131,20 +160,68 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch") {
+      touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (touches.current.size >= 2) {
+        const drag = activeDrag.current;
+        if (drag?.node && drag.moved) setLayouts((current) => ({ ...current, [layoutKey]: drag.offsets }));
+        activeDrag.current = null;
+        pinching.current = true;
+        setIsDragging(false);
+        return;
+      }
+    }
     if (event.button !== 0 || !event.isPrimary) return;
     const target = (event.target as Element).closest<HTMLButtonElement>("[data-node]");
-    const node = target?.dataset.node;
+    let node = target?.dataset.node;
+    if (node) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      let nearest = Infinity;
+      // Em zoom baixo, as áreas de toque podem se cruzar. Use o centro mais próximo.
+      for (const [id, point] of Object.entries(screen)) {
+        const distance = Math.hypot(pointer.x - point.x, pointer.y - point.y);
+        if (distance < nearest) {
+          node = id;
+          nearest = distance;
+        }
+      }
+      event.currentTarget.querySelector<HTMLButtonElement>(
+        `[data-node="${CSS.escape(node)}"]`,
+      )?.focus({ preventScroll: true });
+    }
     activeDrag.current = {
       pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
       nodes: node ? (branch && !event.altKey ? branchIds(node, layout.children) : [node]) : [],
       node, camera, offsets, moved: false,
     };
-    target?.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function dragTo(event: PointerEvent<HTMLDivElement>) {
+    if (touches.current.has(event.pointerId)) {
+      const old = [...touches.current.values()];
+      touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinching.current && old.length === 2) {
+        const [a, b] = [...touches.current.values()];
+        const [previousA, previousB] = old;
+        const formerDistance = Math.hypot(previousA.x - previousB.x, previousA.y - previousB.y);
+        if (formerDistance < 8) return;
+        const factor = Math.hypot(a.x - b.x, a.y - b.y) / formerDistance;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const oldCenter = { x: (previousA.x + previousB.x) / 2, y: (previousA.y + previousB.y) / 2 };
+        const anchor = { x: oldCenter.x - rect.left - rect.width / 2, y: oldCenter.y - rect.top - rect.height / 2 };
+        const translation = { x: (a.x + b.x) / 2 - oldCenter.x, y: (a.y + b.y) / 2 - oldCenter.y };
+        setCamera((current) => {
+          const next = zoomAt(current, factor, anchor);
+          return { ...next, pan: { x: next.pan.x + translation.x, y: next.pan.y + translation.y } };
+        });
+        return;
+      }
+      if (pinching.current) return;
+    }
     const drag = activeDrag.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
     const movement = { x: event.clientX - drag.start.x, y: event.clientY - drag.start.y };
@@ -155,13 +232,15 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
       if (drag.node) setFocusId(drag.node);
     }
     if (drag.node) {
-      setLayouts({ ...layouts, [mode]: moveNodes(drag.offsets, drag.nodes, movement) });
+      setLayouts({ ...layouts, [layoutKey]: moveNodes(drag.offsets, drag.nodes, movement) });
     } else {
       setCamera({ ...drag.camera, pan: { x: drag.camera.pan.x + movement.x, y: drag.camera.pan.y + movement.y } });
     }
   }
 
   function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    touches.current.delete(event.pointerId);
+    if (pinching.current && touches.current.size === 0) pinching.current = false;
     const drag = activeDrag.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
     activeDrag.current = null;
@@ -170,12 +249,12 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
       setFocusId(drag.node);
       if (drag.moved) {
         const movement = { x: event.clientX - drag.start.x, y: event.clientY - drag.start.y };
-        const next = { ...layouts, [mode]: moveNodes(drag.offsets, drag.nodes, movement) };
+        const next = { ...layouts, [layoutKey]: moveNodes(drag.offsets, drag.nodes, movement) };
         setLayouts(next);
         save(next);
       }
     } else if (event.type === "pointercancel") {
-      setLayouts({ ...layouts, [mode]: drag.offsets });
+      setLayouts({ ...layouts, [layoutKey]: drag.offsets });
       setCamera(drag.camera);
     }
   }
@@ -188,7 +267,7 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
       const movement = { x: arrow.x * 32, y: arrow.y * 32 };
       if (node && event.shiftKey) {
         const ids = branch && !event.altKey ? branchIds(node, layout.children) : [node];
-        const next = { ...layouts, [mode]: moveNodes(offsets, ids, movement) };
+        const next = { ...layouts, [layoutKey]: moveNodes(offsets, ids, movement) };
         setLayouts(next);
         setFocusId(node);
         save(next);
@@ -197,16 +276,53 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
       }
     } else if (["+", "-", "0"].includes(event.key)) {
       event.preventDefault();
-      if (event.key === "0") setCamera(initialCamera);
+      if (event.key === "0") frameMap();
       else setCamera((current) => zoomAt(current, event.key === "+" ? 1.25 : .8));
     }
   }
 
-  function resetLayout() {
-    const next = { ...layouts, [mode]: {} };
+  function organize(criterion: GraphOrganization) {
+    const key: LayoutKey = criterion === "themes" ? `${mode}-themes` : mode;
+    const next = { ...layouts, organization: criterion, [key]: {} };
     setLayouts(next);
     save(next);
     setCamera(initialCamera);
+  }
+
+  function focusNote(id: string) {
+    setFocusId(id);
+    const point = screen[id];
+    setCamera((current) => {
+      const zoom = Math.min(maxZoom, Math.max(current.zoom, 1.25 / fit));
+      const ratio = zoom / current.zoom;
+      return {
+        zoom,
+        pan: {
+          x: (current.pan.x + size.x / 2 - point.x) * ratio,
+          y: (current.pan.y + size.y / 2 - point.y) * ratio,
+        },
+      };
+    });
+  }
+
+  function frameMap() {
+    if (!notes.length || !Object.keys(offsets).length) {
+      setCamera(initialCamera);
+      return;
+    }
+    const { left, right, top, bottom } = graphBounds(layout.positions, offsets);
+    const targetScale = Math.min(
+      (size.x - (mode === "tree" ? 146 : 80)) / Math.max(260, right - left),
+      (size.y - 72) / Math.max(200, bottom - top),
+    );
+    const zoom = Math.max(minZoom, Math.min(maxZoom, targetScale / fit));
+    setCamera({
+      zoom,
+      pan: {
+        x: (center.x - (left + right) / 2) * zoom * fit,
+        y: (center.y - (top + bottom) / 2) * zoom * fit,
+      },
+    });
   }
 
   return (
@@ -227,12 +343,27 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
       <div className="graph-tools">
         <span className="graph-count"><GitBranch aria-hidden="true" /> {notes.length} {notes.length === 1 ? "nota" : "notas"} · {layout.edges.length} {layout.edges.length === 1 ? "conexão" : "conexões"}</span>
         <label className="graph-branch"><input type="checkbox" checked={branch} onChange={(event) => setBranch(event.target.checked)} /> Arrastar ramo</label>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" className="graph-organize" disabled={!notes.length}>
+              <SlidersHorizontal aria-hidden="true" /> Organizar
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-52" align="start">
+            <DropdownMenuLabel>Organizar grafo</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={organization} onValueChange={(value) => organize(value as GraphOrganization)}>
+              <DropdownMenuRadioItem value="connections">Por conexões</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="themes">Por tema</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => organize(organization)}>Restaurar posições</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <div className="graph-controls" aria-label="Zoom e organização">
-          <button aria-label="Reduzir zoom" disabled={camera.zoom <= .4} onClick={() => setCamera((current) => zoomAt(current, .8))}><Minus aria-hidden="true" /></button>
+          <button aria-label="Reduzir zoom" disabled={camera.zoom <= minZoom} onClick={() => setCamera((current) => zoomAt(current, .8))}><Minus aria-hidden="true" /></button>
           <output aria-live="polite">{Math.round(camera.zoom * 100)}%</output>
-          <button aria-label="Aumentar zoom" disabled={camera.zoom >= 3.5} onClick={() => setCamera((current) => zoomAt(current, 1.25))}><Plus aria-hidden="true" /></button>
-          <button aria-label="Enquadrar mapa" title="Enquadrar mapa" onClick={() => setCamera(initialCamera)}><Crosshair aria-hidden="true" /></button>
-          <button aria-label="Reorganizar nós" title="Reorganizar nós" onClick={resetLayout}><RotateCcw aria-hidden="true" /></button>
+          <button aria-label="Aumentar zoom" disabled={camera.zoom >= maxZoom} onClick={() => setCamera((current) => zoomAt(current, 1.25))}><Plus aria-hidden="true" /></button>
+          <button aria-label="Enquadrar mapa" title="Enquadrar mapa" onClick={frameMap}><Crosshair aria-hidden="true" /></button>
         </div>
       </div>
       <div className="graph-stage" ref={stage} data-dragging={isDragging || undefined}
@@ -249,11 +380,15 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
             return <path key={from + "/" + to} d={path} data-active={from === focused?.id || to === focused?.id || undefined}
               data-cross={mode === "tree" && !treeEdge || undefined} />;
           })}
+          {selectedLabel && selectedPoint && (
+            <line className="graph-label-connector" x1={selectedPoint.x} y1={selectedPoint.y}
+              x2={Math.max(selectedLabel.x, Math.min(selectedLabel.x + selectedLabel.width, selectedPoint.x))}
+              y2={Math.max(selectedLabel.y, Math.min(selectedLabel.y + selectedLabel.height, selectedPoint.y))} />
+          )}
         </svg>
         {size.x > 0 && notes.map((note) => {
           const position = screen[note.id];
           const active = note.id === focused?.id;
-          const nearby = neighbors?.has(note.id);
           const visible = position.x >= 0 && position.x <= size.x && position.y >= 0 && position.y <= size.y;
           return <button key={note.id} className="graph-node" data-node={note.id} data-category={note.category}
             data-hub={layout.parents.get(note.id) === null || undefined} aria-pressed={active}
@@ -261,9 +396,12 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
             style={{ left: position.x, top: position.y }}
             onClick={(event) => { if (event.detail === 0) setFocusId(note.id); }}>
             <span className="graph-dot" aria-hidden="true" />
-            {(active || nearby || (size.x >= 520 && camera.zoom >= .8) || camera.zoom >= 1.55) &&
-              <span className="graph-label" data-side={position.x > size.x * .77 ? "left" : undefined} aria-hidden="true">{note.title}</span>}
           </button>;
+        })}
+        {notes.map((note) => {
+          const box = labels[note.id];
+          return box && <span key={note.id} className="graph-label" data-active={note.id === focused?.id || undefined}
+            style={{ left: box.x, top: box.y, width: box.width, height: box.height }} aria-hidden="true">{note.title}</span>;
         })}
         {!notes.length && <div className="graph-empty">
           <Network aria-hidden="true" />
@@ -272,7 +410,7 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
         </div>}
       </div>
       <footer className="graph-footer">
-        <p id="graph-help">Arraste o fundo para navegar. Use Shift e as setas para mover um nó com o teclado.</p>
+        <p id="graph-help">Arraste o fundo para navegar. Use a roda do mouse ou o gesto de pinça para ampliar. Shift e as setas movem o nó pelo teclado.</p>
         {focused && <div className="graph-focus">
           <div className="graph-focus-title"><CategoryBadge category={focused.category} />
             <label className="sr-only" htmlFor="graph-note">Localizar nota</label>
@@ -289,6 +427,8 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
               {notes.map((note) => <option key={note.id} value={note.id}>{note.title}</option>)}
             </select>
           </div>
+          <Button variant="ghost" size="icon" aria-label="Focar nota selecionada" title="Focar nota selecionada"
+            onClick={() => focusNote(focused.id)}><ScanSearch aria-hidden="true" /></Button>
           <Button variant="outline" onClick={() => onOpen(focused.id)}>Abrir nota <ArrowUpRight aria-hidden="true" /></Button>
         </div>}
       </footer>

@@ -205,7 +205,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
         {view === "notes" && !editing && (
           <div className={"notes-layout" + (selected ? " has-selection" : "")}>
             <section className="work-panel note-list-pane">
-              <div className="panel-heading">
+              <div className="panel-heading collection-heading">
                 <div><h1>Notas</h1><p>{store.demo ? "Acervo de demonstração" : store.organization?.name ?? "Espaço pessoal"}</p></div>
                 {store.canWrite && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}
               </div>

@@ -1,6 +1,7 @@
 import { ArrowUpRight, CalendarDays, CircleCheck, Clock3 } from "lucide-react";
 import type { Note, Task } from "@/data/notes";
 import { formatDeadline } from "@/lib/dates";
+import { CategoryBadge } from "./NotesList";
 
 const labels = { high: "Alta", medium: "Média", low: "Baixa" };
 const priority = { high: 0, medium: 1, low: 2 };
@@ -32,7 +33,10 @@ export function ActivityPanel({ notes, onOpen }: { notes: Note[]; onOpen: (id: s
             {entries.map(({ note, task }) => (
               <li key={note.id + task.id}>
                 <button onClick={() => onOpen(note.id)}>
-                  <span className="activity-note"><strong>{task.description}</strong><small>{note.title}</small></span>
+                  <span className="activity-note">
+                    <strong>{task.description}</strong>
+                    <small><CategoryBadge category={note.category} /> {note.title}</small>
+                  </span>
                   <span className="activity-meta">
                     <span className="priority-tag" data-priority={task.priority}>{labels[task.priority]}</span>
                     {task.due_date && <time dateTime={task.due_date}>{formatDeadline(task.due_date)}</time>}

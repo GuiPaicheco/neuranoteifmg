@@ -30,7 +30,7 @@ Cada tarefa, anexo e ligação pertence a uma nota. Excluir uma nota remove esse
 
 O NeuraNote usa as próprias notas pessoais como memória. Uma nota de **Preferências** pode registrar que o usuário prefere resumos em tópicos. Uma de **Projetos** pode guardar decisões, responsáveis e próximos passos. A IA pode relacionar essas notas com `[[Título]]` ou por ID. Quando houver uma data ou ação a acompanhar, ela pode criar uma tarefa na nota correspondente. As alterações aparecem na interface e o histórico identifica a conexão que as fez. Use **Atualizar notas** para recarregar mudanças externas durante uma sessão aberta.
 
-1. Aplique a [migração de conexões](../supabase/migrations/20261205210658_agent_connections.sql) com as demais migrações e inicie o backend. A tabela fica no esquema privado do NeuraNote.
+1. Aplique a [migração de conexões](../supabase/migrations/20261205211917_agent_connections.sql) com as demais migrações e inicie o backend. A tabela fica no esquema privado do NeuraNote.
 2. Em **Conta → IA pessoal**, dê um nome à conexão. A leitura cobre as notas e tarefas do espaço pessoal. A edição de notas e a edição de tarefas são permissões opcionais e independentes.
 3. Copie o endereço da API e a chave exibida ao criar a conexão. Configure a chave como segredo no cliente HTTP da IA, usando o cabeçalho `Authorization: Bearer <chave>`. Cada chave expira em 30 dias e pode ser revogada a qualquer momento na tela Conta. O banco guarda somente o hash da chave.
 4. Para recuperar contexto, procure por termos específicos e abra a nota pelo ID retornado. Exemplo local em PowerShell, depois de configurar a chave na variável `NEURANOTE_AGENT_TOKEN` do processo:

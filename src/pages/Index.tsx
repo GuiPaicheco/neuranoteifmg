@@ -32,12 +32,15 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   const store = useStore();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [view, setView] = useState<View>("notes");
+  const [view, setView] = useState<View>(() =>
+    new URLSearchParams(window.location.search).get("view") === "grafo" ? "graph" : "notes",
+  );
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [editing, setEditing] = useState<Note | "new" | null>(null);
   const [noteTab, setNoteTab] = useState<NoteTab>("note");
   const searchInput = useRef<HTMLInputElement>(null);
+  const workspaceContent = useRef<HTMLElement>(null);
   const [invite, setInvite] = useState(() => sessionStorage.getItem("neuranote_invite") ?? "");
   const [inviteError, setInviteError] = useState("");
   const [accepting, setAccepting] = useState(false);
@@ -62,6 +65,10 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+
+  useEffect(() => {
+    workspaceContent.current?.scrollTo(0, 0);
+  }, [view, editing, store.selectedId]);
 
   useEffect(() => {
     if (view !== "notes" || editing) return;
@@ -98,6 +105,10 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }
 
   function go(next: View) {
+    const url = new URL(window.location.href);
+    if (next === "graph") url.searchParams.set("view", "grafo");
+    else url.searchParams.delete("view");
+    history.replaceState(null, "", url);
     setView(next);
     setEditing(null);
     setNoteTab("note");
@@ -106,7 +117,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }
 
   function openNote(id: string, tab: NoteTab = "note") {
-    setView("notes");
+    go("notes");
     setNoteTab(tab);
     store.select(id);
     window.scrollTo(0, 0);
@@ -136,6 +147,10 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
       {store.error && <Button onClick={store.refresh}>Tentar novamente</Button>}
       <Button variant="ghost" onClick={store.logout}>Sair</Button>
     </main>;
+  }
+
+  if (view === "graph") {
+    return <GraphView key={store.demo ? "demo" : store.orgId} onOpen={openNote} onClose={() => go("notes")} />;
   }
 
   return (
@@ -169,7 +184,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
           <span><strong>{store.user?.name}</strong><small>Minha conta</small></span>
         </button>}
       </aside>
-      <main id="conteudo" tabIndex={-1} className="workspace-content">
+      <main ref={workspaceContent} id="conteudo" tabIndex={-1} className="workspace-content">
         {invite && !store.demo && <section className="invite-banner" aria-label="Convite para organização">
           <div><strong>Você recebeu um convite</strong><p>Confirme a entrada com a conta que recebeu o convite.</p></div>
           <div className="flex flex-wrap gap-2">
@@ -183,14 +198,6 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
         {view === "tasks" && (store.loading
           ? <p className="work-panel" role="status">Carregando tarefas…</p>
           : <ActivityPanel notes={store.notes} onOpen={(id) => openNote(id, "tasks")} />)}
-        {view === "graph" && (
-          <section className="work-panel graph-workspace">
-            <div className="page-heading"><h1>Grafo de conhecimento</h1><p>Explore as relações entre as notas deste espaço.</p></div>
-            {store.loading ? <p role="status">Carregando notas…</p> : (
-              <GraphView onOpen={openNote} />
-            )}
-          </section>
-        )}
         {view === "notes" && editing && (
           <NoteEditor key={editing === "new" ? "new" : editing.id} editing={editing === "new" ? null : editing}
             onClose={() => setEditing(null)} />

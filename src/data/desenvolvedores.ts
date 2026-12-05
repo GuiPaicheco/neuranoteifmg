@@ -1,6 +1,6 @@
-// Preencha os contatos autorizados para publicação na aba Equipe.
+// Preencha os e-mails somente quando os integrantes autorizarem a publicação.
 export const desenvolvedores = [
-  { nome: "Integrante 1", email: "", foto: "/desenvolvedores/integrante-1.webp" },
-  { nome: "Integrante 2", email: "", foto: "/desenvolvedores/integrante-2.webp" },
-  { nome: "Integrante 3", email: "", foto: "/desenvolvedores/integrante-3.webp" },
+  { nome: "Arthur Heringe Gonçalves", email: "", foto: "/desenvolvedores/integrante-1.webp" },
+  { nome: "Guilherme Paicheco Ferreira", email: "", foto: "/desenvolvedores/guilherme.webp" },
+  { nome: "Guyllian Alexander Mendes Silva", email: "", foto: "/desenvolvedores/integrante-3.webp" },
 ];

@@ -22,7 +22,7 @@ Use Node.js compatível com o Vite deste projeto, npm e Python 3.11 ou superior.
 
 ## Desenvolvedores do Sistema
 
-Cada integrante deve colocar sua foto **WebP de 512 × 512 px**, em proporção **1:1**, em [public/desenvolvedores](public/desenvolvedores). Os arquivos esperados são `integrante-1.webp`, `integrante-2.webp` e `integrante-3.webp`.
+As fotos ficam em [public/desenvolvedores](public/desenvolvedores). Use imagens **quadradas, com pelo menos 512 × 512 px**. Os arquivos da aba Equipe são `integrante-1.webp` (Arthur), `guilherme.webp` (Guilherme) e `integrante-3.webp` (Guyllian).
 
 Preencha nome e e-mail de contato de cada integrante em [src/data/desenvolvedores.ts](src/data/desenvolvedores.ts). Combine com o grupo quais e-mails serão publicados na aba Equipe.
 

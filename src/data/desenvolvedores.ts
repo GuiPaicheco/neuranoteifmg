@@ -1,4 +1,4 @@
-// Preencha os contatos autorizados para publicação na página de entrada.
+// Preencha os contatos autorizados para publicação na aba Equipe.
 export const desenvolvedores = [
   { nome: "Integrante 1", email: "", foto: "/desenvolvedores/integrante-1.webp" },
   { nome: "Integrante 2", email: "", foto: "/desenvolvedores/integrante-2.webp" },

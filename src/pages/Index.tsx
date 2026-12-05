@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, Search, UserRound, Users, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
@@ -27,8 +28,10 @@ function searchable(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
 }
 
-export default function Index() {
+export default function Index({ accessForm = false }: { accessForm?: boolean }) {
   const store = useStore();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [view, setView] = useState<View>("notes");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -51,10 +54,14 @@ export default function Index() {
   }, []);
 
   useEffect(() => {
-    if (!store.recovery && store.session && window.location.pathname === "/auth/callback") {
-      history.replaceState(null, "", "/");
+    if (store.ready && !store.recovery && store.session && accessForm) {
+      navigate("/", { replace: true });
     }
-  }, [store.session, store.recovery]);
+  }, [store.ready, store.session, store.recovery, accessForm, navigate]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   useEffect(() => {
     if (view !== "notes" || editing) return;
@@ -122,7 +129,7 @@ export default function Index() {
   const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
   if (!store.demo && !store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
-  if (!store.demo && (!store.session || store.recovery)) return <AccessScreen />;
+  if (!store.demo && (!store.session || store.recovery)) return <AccessScreen showForm={accessForm || store.recovery} />;
   if (!store.demo && !store.user) {
     return <main className="session-state">
       {store.error ? <p role="alert">{store.error}</p> : <p role="status">Carregando seu perfil…</p>}
@@ -177,8 +184,8 @@ export default function Index() {
           ? <p className="work-panel" role="status">Carregando tarefas…</p>
           : <ActivityPanel notes={store.notes} onOpen={(id) => openNote(id, "tasks")} />)}
         {view === "graph" && (
-          <section className="work-panel">
-            <div className="page-heading"><h1>Grafo de conhecimento</h1><p>Selecione uma nota para ver suas conexões.</p></div>
+          <section className="work-panel graph-workspace">
+            <div className="page-heading"><h1>Grafo de conhecimento</h1><p>Explore as relações entre as notas deste espaço.</p></div>
             {store.loading ? <p role="status">Carregando notas…</p> : (
               <GraphView onOpen={openNote} />
             )}

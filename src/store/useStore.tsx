@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { request } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import { demoNotes } from "@/data/demoNotes";
 import type { Note, Priority, Task } from "@/data/notes";
 
 export type { Note, Priority, Task };
@@ -36,6 +37,7 @@ function notePath(path: string, orgId: string) {
 }
 
 function useWorkspace() {
+  const [demo, setDemo] = useState(() => new URLSearchParams(window.location.search).get("demo") === "1");
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(!supabase);
   const [recovery, setRecovery] = useState(false);
@@ -50,7 +52,7 @@ function useWorkspace() {
   const version = useRef(0);
   const identity = session?.user.id;
   const organization = organizations.find((entry) => entry.id === orgId);
-  const canWrite = !orgId || Boolean(organization && organization.role !== "viewer");
+  const canWrite = !demo && (!orgId || Boolean(organization && organization.role !== "viewer"));
 
   useEffect(() => {
     const subscription = supabase?.auth.onAuthStateChange((event, current) => {
@@ -72,7 +74,7 @@ function useWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (!identity || recovery) return;
+    if (!identity || recovery || demo) return;
     let active = true;
     Promise.all([request<User>("/users/me"), request<Organization[]>("/organizations")])
       .then(([profile, workspaces]) => {
@@ -82,10 +84,10 @@ function useWorkspace() {
         }
       }).catch((reason: unknown) => { if (active) setError(errorText(reason)); });
     return () => { active = false; };
-  }, [identity, recovery, retry]);
+  }, [identity, recovery, retry, demo]);
 
   useEffect(() => {
-    if (!identity || recovery) return;
+    if (!identity || recovery || demo) return;
     const generation = ++version.current;
     let active = true;
     setLoading(true);
@@ -96,7 +98,21 @@ function useWorkspace() {
       .catch((reason: unknown) => { if (isCurrent()) setError(errorText(reason)); })
       .finally(() => { if (isCurrent()) setLoading(false); });
     return () => { active = false; };
-  }, [identity, orgId, recovery, retry]);
+  }, [identity, orgId, recovery, retry, demo]);
+
+  function toggleDemo(enabled: boolean) {
+    const url = new URL(window.location.href);
+    if (enabled) {
+      url.searchParams.set("demo", "1");
+      url.hash = "";
+    }
+    else url.searchParams.delete("demo");
+    window.history.replaceState(null, "", url);
+    window.scrollTo(0, 0);
+    version.current++;
+    select(null);
+    setDemo(enabled);
+  }
 
   function switchSpace(id: string) {
     if (orgId === id) return;
@@ -144,8 +160,9 @@ function useWorkspace() {
 
   return {
     session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations,
-    organization, orgId, canWrite, loading, error, refresh: () => setRetry((value) => value + 1),
-    reloadOrganizations, switchSpace, notes, selectedId, select, saveNote, mutateNote,
+    demo, toggleDemo, organization, orgId, canWrite, loading: !demo && loading, error: demo ? "" : error,
+    refresh: () => setRetry((value) => value + 1),
+    reloadOrganizations, switchSpace, notes: demo ? demoNotes : notes, selectedId, select, saveNote, mutateNote,
     logout: async () => {
       const result = await supabase?.auth.signOut({ scope: "local" });
       if (result?.error) toast.error(result.error.message);

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { BookOpen, GitBranch, Plus, Search, UserRound, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, Search, UserRound, Users, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
+import { ActivityPanel } from "@/components/ActivityPanel";
 import { GraphView } from "@/components/GraphView";
-import { NoteDetail } from "@/components/NoteDetail";
+import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
 import { NoteEditor } from "@/components/NoteEditor";
 import { NotesList } from "@/components/NotesList";
 import { OrganizationPanel } from "@/components/OrganizationPanel";
@@ -13,13 +14,18 @@ import { CATEGORIES, type Note } from "@/data/notes";
 import { request } from "@/lib/api";
 import { errorText, useStore } from "@/store/useStore";
 
-type View = "notes" | "graph" | "organizations" | "account";
+type View = "notes" | "tasks" | "graph" | "organizations" | "account";
 const navigation = [
   { id: "notes", label: "Notas", icon: BookOpen },
+  { id: "tasks", label: "Tarefas", icon: ListChecks },
   { id: "graph", label: "Grafo", icon: GitBranch },
   { id: "organizations", label: "Organizações", icon: Users },
   { id: "account", label: "Conta", icon: UserRound },
 ] as const;
+
+function searchable(value: string) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
+}
 
 export default function Index() {
   const store = useStore();
@@ -27,6 +33,8 @@ export default function Index() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [editing, setEditing] = useState<Note | "new" | null>(null);
+  const [noteTab, setNoteTab] = useState<NoteTab>("note");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [invite, setInvite] = useState(() => sessionStorage.getItem("neuranote_invite") ?? "");
   const [inviteError, setInviteError] = useState("");
   const [accepting, setAccepting] = useState(false);
@@ -47,6 +55,19 @@ export default function Index() {
       history.replaceState(null, "", "/");
     }
   }, [store.session, store.recovery]);
+
+  useEffect(() => {
+    if (view !== "notes" || editing) return;
+    function focusSearch(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" &&
+          searchInput.current?.getClientRects().length) {
+        event.preventDefault();
+        searchInput.current.focus();
+      }
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [view, editing]);
 
   function dismissInvite() {
     sessionStorage.removeItem("neuranote_invite");
@@ -72,7 +93,16 @@ export default function Index() {
   function go(next: View) {
     setView(next);
     setEditing(null);
+    setNoteTab("note");
     store.select(null);
+    window.scrollTo(0, 0);
+  }
+
+  function openNote(id: string, tab: NoteTab = "note") {
+    setView("notes");
+    setNoteTab(tab);
+    store.select(id);
+    window.scrollTo(0, 0);
   }
 
   function changeSpace(id: string) {
@@ -83,15 +113,17 @@ export default function Index() {
   }
 
   const selected = store.notes.find((note) => note.id === store.selectedId);
-  const query = search.trim().toLowerCase();
+  const query = searchable(search.trim());
   const filtered = store.notes.filter((note) =>
     (!category || note.category === category) &&
-    [note.title, note.content, ...note.keywords].some((value) => value.toLowerCase().includes(query)),
+    [note.title, note.content, ...note.keywords].some((value) => searchable(value).includes(query)),
   );
+  const openTasks = store.notes.reduce((count, note) => count + note.tasks.filter((task) => !task.completed).length, 0);
+  const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
-  if (!store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
-  if (!store.session || store.recovery) return <AccessScreen />;
-  if (!store.user) {
+  if (!store.demo && !store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
+  if (!store.demo && (!store.session || store.recovery)) return <AccessScreen />;
+  if (!store.demo && !store.user) {
     return <main className="session-state">
       {store.error ? <p role="alert">{store.error}</p> : <p role="status">Carregando seu perfil…</p>}
       {store.error && <Button onClick={store.refresh}>Tentar novamente</Button>}
@@ -100,30 +132,38 @@ export default function Index() {
   }
 
   return (
-    <div className="workspace">
+    <div className={"workspace" + (store.demo ? " workspace-demo" : "")}>
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
       <aside className="workspace-nav">
         <div className="workspace-brand">
           <img src="/LogoSimplificada.png" alt="" width={34} height={34} />
           <span>NeuraNote</span>
         </div>
-        <div className="workspace-switch">
-          <label htmlFor="active-space">Espaço de trabalho</label>
-          <select id="active-space" className="work-select" value={store.orgId} onChange={(event) => changeSpace(event.target.value)}>
-            <option value="">Pessoal</option>
-            {store.organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>
-        </div>
+        {store.demo ? <div className="workspace-mode"><FlaskConical aria-hidden="true" /> Demonstração</div> : (
+          <div className="workspace-switch">
+            <label htmlFor="active-space">Espaço de trabalho</label>
+            <select id="active-space" className="work-select" value={store.orgId} onChange={(event) => changeSpace(event.target.value)}>
+              <option value="">Pessoal</option>
+              {store.organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </select>
+          </div>
+        )}
         <nav aria-label="Navegação principal">
-          {navigation.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
+          {navigation.filter(({ id }) => !store.demo || id === "notes" || id === "tasks" || id === "graph").map(({ id, label, icon: Icon }) => (
+            <button key={id} className={"nav-" + id} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
               <Icon aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
         </nav>
+        {store.demo ? <button className="leave-demo" aria-label="Sair da demonstração" onClick={() => { go("notes"); store.toggleDemo(false); }}>
+          <LogOut aria-hidden="true" /> <span className="leave-full">Sair da demonstração</span><span className="leave-short">Sair</span>
+        </button> : <button className="workspace-profile" onClick={() => go("account")}>
+          <span className="profile-monogram">{store.user?.name.trim().slice(0, 1).toUpperCase()}</span>
+          <span><strong>{store.user?.name}</strong><small>Minha conta</small></span>
+        </button>}
       </aside>
       <main id="conteudo" tabIndex={-1} className="workspace-content">
-        {invite && <section className="invite-banner" aria-label="Convite para organização">
+        {invite && !store.demo && <section className="invite-banner" aria-label="Convite para organização">
           <div><strong>Você recebeu um convite</strong><p>Confirme a entrada com a conta que recebeu o convite.</p></div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={acceptInvite} disabled={accepting}>{accepting ? "Aceitando…" : "Aceitar convite"}</Button>
@@ -133,11 +173,14 @@ export default function Index() {
         </section>}
         {view === "account" && <AccountPanel />}
         {view === "organizations" && <OrganizationPanel key={store.orgId} />}
+        {view === "tasks" && (store.loading
+          ? <p className="work-panel" role="status">Carregando tarefas…</p>
+          : <ActivityPanel notes={store.notes} onOpen={(id) => openNote(id, "tasks")} />)}
         {view === "graph" && (
           <section className="work-panel">
-            <h1>Grafo de conhecimento</h1>
+            <div className="page-heading"><h1>Grafo de conhecimento</h1><p>Selecione uma nota para ver suas conexões.</p></div>
             {store.loading ? <p role="status">Carregando notas…</p> : (
-              <GraphView onOpen={(id) => { setView("notes"); store.select(id); }} />
+              <GraphView onOpen={openNote} />
             )}
           </section>
         )}
@@ -149,30 +192,41 @@ export default function Index() {
           <div className={"notes-layout" + (selected ? " has-selection" : "")}>
             <section className="work-panel note-list-pane">
               <div className="panel-heading">
-                <div><h1>Notas</h1><p>{store.organization?.name ?? "Espaço pessoal"}</p></div>
+                <div><h1>Notas</h1><p>{store.demo ? "Acervo de demonstração" : store.organization?.name ?? "Espaço pessoal"}</p></div>
                 {store.canWrite && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}
               </div>
+              {!selected && !store.loading && store.notes.length > 0 && (
+                <div className="collection-overview">
+                  <button onClick={() => go("tasks")}><ListChecks aria-hidden="true" /><span>{openTasks} {openTasks === 1 ? "tarefa em aberto" : "tarefas em aberto"}</span><ArrowRight aria-hidden="true" /></button>
+                  <button onClick={() => go("graph")}><GitBranch aria-hidden="true" /><span>{connections} {connections === 1 ? "conexão" : "conexões"} no grafo</span><ArrowRight aria-hidden="true" /></button>
+                </div>
+              )}
               <div className="note-filters">
                 <div className="search-field"><Search aria-hidden="true" />
-                  <Input aria-label="Buscar notas" placeholder="Buscar notas" value={search} onChange={(event) => setSearch(event.target.value)} />
+                  <Input ref={searchInput} aria-label="Buscar notas" placeholder="Buscar notas" value={search} onChange={(event) => setSearch(event.target.value)} />
+                  {search ? <button className="query-clear" aria-label="Limpar busca" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X aria-hidden="true" /></button> : <kbd>Ctrl K</kbd>}
                 </div>
                 <select aria-label="Filtrar por categoria" className="work-select" value={category} onChange={(event) => setCategory(event.target.value)}>
                   <option value="">Todas</option>
                   {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
                 </select>
               </div>
-              {store.loading ? <p role="status">Carregando notas…</p> : (
-                filtered.length > 0 ? <NotesList notes={filtered} /> : (
+              {store.loading ? <div className="notes-loading" role="status"><span className="sr-only">Carregando notas…</span><div /><div /><div /></div> : (
+                filtered.length > 0 ? (
+                  <><p className="list-caption" role="status">{filtered.length} {filtered.length === 1 ? "nota" : "notas"}</p>
+                    <NotesList notes={filtered} onOpen={openNote} /></>
+                ) : (
                   <div className="notes-empty">
                     <BookOpen aria-hidden="true" />
                     <h2>{query || category ? "Nenhum resultado" : "Ainda não há notas neste espaço"}</h2>
                     <p>{query || category ? "Ajuste a busca ou a categoria." : "As notas deste espaço aparecerão aqui."}</p>
+                    {(query || category) && <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); }}>Limpar filtros</Button>}
                     {!query && !category && store.canWrite && <Button variant="outline" onClick={() => setEditing("new")}>Criar primeira nota</Button>}
                   </div>
                 )
               )}
             </section>
-            {selected && <NoteDetail key={selected.id} note={selected} onClose={() => store.select(null)} onEdit={() => setEditing(selected)} />}
+            {selected && <NoteDetail key={selected.id + noteTab} initialTab={noteTab} note={selected} onClose={() => { store.select(null); window.scrollTo(0, 0); }} onEdit={() => setEditing(selected)} />}
           </div>
         )}
         {store.error && <div className="workspace-error" role="alert">

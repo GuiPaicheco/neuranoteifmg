@@ -44,9 +44,12 @@ export function AccountPanel() {
 
   return (
     <section className="work-panel">
-      <h1>Minha conta</h1>
+      <div className="page-heading"><h1>Minha conta</h1><p>Gerencie seu perfil e sua sessão.</p></div>
+      <div className="account-identity">
+        <span className="profile-monogram" aria-hidden="true">{user.name.trim().slice(0, 1).toUpperCase()}</span>
+        <div><strong>{user.name}</strong><p>{user.email}</p></div>
+      </div>
       <form className="detail-section max-w-xl space-y-4" onSubmit={save}>
-        <div><Label htmlFor="profile-email">E-mail</Label><Input id="profile-email" value={user.email} readOnly /></div>
         <div><Label htmlFor="profile-name">Nome</Label><Input id="profile-name" name="name" defaultValue={user.name} required maxLength={100} /></div>
         <div><Label htmlFor="profile-bio">Biografia</Label><Textarea id="profile-bio" name="bio" defaultValue={user.bio} maxLength={500} /></div>
         {error && <p className="form-error" role="alert">{error}</p>}

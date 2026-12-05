@@ -80,7 +80,10 @@ export function OrganizationPanel() {
 
   return (
     <section className="work-panel">
-      <h1>{organization?.name ?? "Organizações"}</h1>
+      <div className="page-heading">
+        <h1>{organization?.name ?? "Organizações"}</h1>
+        <p>{organization ? "Seu papel nesta organização: " + roleLabels[organization.role] : "Crie um espaço compartilhado para sua equipe."}</p>
+      </div>
       {error && <p className="form-error" role="alert">{error} <button className="underline" onClick={() => setRevision((value) => value + 1)}>Atualizar</button></p>}
       {!organization ? (
         <form onSubmit={create} className="detail-section max-w-xl space-y-4">

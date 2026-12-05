@@ -1,69 +1,41 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from backend.config import settings
-from backend.database import connect_to_mongo, close_mongo_connection
-from backend.routes import auth, notes, users, corporation, files
 
-# Lifespan events
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from psycopg import OperationalError
+from psycopg_pool import PoolTimeout
+
+from backend.config import settings
+from backend.database import pool
+from backend.routes import accounts, workspaces, workspace_notes
+from backend.routes.notification_jobs import router as jobs
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
-    await connect_to_mongo()
-    yield
-    # Shutdown
-    await close_mongo_connection()
+    pool.open()
+    try:
+        yield
+    finally:
+        pool.close()
 
-# Create FastAPI app
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    version=settings.PROJECT_VERSION,
-    lifespan=lifespan,
-)
 
-# Add CORS middleware
+app = FastAPI(title="NeuraNote API", version="2.0", lifespan=lifespan)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    CORSMiddleware, allow_origins=settings.allowed_origins,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-# Include routers
-app.include_router(
-    auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"]
-)
-app.include_router(
-    notes.router, prefix=f"{settings.API_V1_STR}/notes", tags=["notes"]
-)
-app.include_router(
-    users.router, prefix=f"{settings.API_V1_STR}/users", tags=["users"]
-)
-app.include_router(
-    corporation.router, prefix=f"{settings.API_V1_STR}/corporation", tags=["corporation"]
-)
-app.include_router(
-    files.router, prefix=f"{settings.API_V1_STR}/files", tags=["files"]
-)
+for router in (accounts.router, workspaces.router, workspace_notes.router, jobs):
+    app.include_router(router, prefix="/api/v1")
 
-@app.get("/")
-async def root():
-    return {
-        "message": "Bem-vindo ao NeuraNote API",
-        "version": settings.PROJECT_VERSION,
-    }
 
 @app.get("/health")
-async def health_check():
+def health():
+    try:
+        with pool.connection(timeout=3) as db:
+            db.execute("select 1 from neuranote.profiles limit 1")
+    except (OperationalError, PoolTimeout) as exc:
+        raise HTTPException(503, "Banco indisponível") from exc
     return {"status": "ok"}
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(
-        "backend.main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=settings.DEBUG,
-    )

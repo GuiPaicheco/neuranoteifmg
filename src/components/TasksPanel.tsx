@@ -1,162 +1,95 @@
-import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { X, Plus } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { dateTimeInput, formatDeadline, fromBrasilia } from "@/lib/dates";
+import { errorText, useStore, type Note, type Priority, type Task } from "@/store/useStore";
 
-interface Task {
-  id: string;
-  description: string;
-  completed: boolean;
-  priority: "low" | "medium" | "high";
-  due_date?: string;
-}
+const priorities: Record<Priority, string> = { low: "Baixa", medium: "Média", high: "Alta" };
 
-interface Props {
-  tasks: Task[];
-  onTaskAdd?: (description: string, priority: string) => void;
-  onTaskToggle?: (taskId: string) => void;
-  onTaskDelete?: (taskId: string) => void;
-  disabled?: boolean;
-}
+export function TasksPanel({ note }: { note: Note }) {
+  const { canWrite, mutateNote } = useStore();
+  const [editing, setEditing] = useState<Task | "new" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = editing && editing !== "new" ? editing : null;
 
-const PRIORITY_COLORS = {
-  low: "text-blue-500 bg-blue-50",
-  medium: "text-yellow-500 bg-yellow-50",
-  high: "text-red-500 bg-red-50",
-};
-
-export function TasksPanel({
-  tasks,
-  onTaskAdd,
-  onTaskToggle,
-  onTaskDelete,
-  disabled,
-}: Props) {
-  const { t } = useTranslation();
-  const [newTaskDescription, setNewTaskDescription] = useState("");
-  const [newTaskPriority, setNewTaskPriority] = useState("medium");
-
-  const handleAddTask = () => {
-    if (newTaskDescription.trim() && onTaskAdd) {
-      onTaskAdd(newTaskDescription.trim(), newTaskPriority);
-      setNewTaskDescription("");
-      setNewTaskPriority("medium");
+  async function act(action: () => Promise<void>) {
+    setError("");
+    setBusy(true);
+    try {
+      await action();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
-  const completedCount = tasks.filter((t) => t.completed).length;
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void act(async () => {
+      await mutateNote(note.id, current ? "/tasks/" + current.id : "/tasks", current ? "PUT" : "POST", {
+        description: String(data.get("description")).trim(),
+        priority: data.get("priority"),
+        due_date: fromBrasilia(String(data.get("due_date"))),
+        completed: current?.completed ?? false,
+      });
+      setEditing(null);
+    });
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">
-          {t("section.tasks")} ({completedCount}/{tasks.length})
-        </h3>
+    <section className="detail-section">
+      <div className="panel-heading">
+        <h2>Tarefas</h2>
+        {canWrite && !editing && <Button variant="outline" onClick={() => setEditing("new")}>Nova tarefa</Button>}
       </div>
-
-      {/* Add Task */}
-      {!disabled && (
-        <Card className="p-3 space-y-2">
-          <Input
-            placeholder={t("task.newTask")}
-            value={newTaskDescription}
-            onChange={(e) => setNewTaskDescription(e.target.value)}
-            onKeyPress={(e) => e.key === "Enter" && handleAddTask()}
-            className="text-sm h-9"
-          />
-          <div className="flex gap-2">
-            <Select value={newTaskPriority} onValueChange={setNewTaskPriority}>
-              <SelectTrigger className="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">{t("task.low")}</SelectItem>
-                <SelectItem value="medium">{t("task.medium")}</SelectItem>
-                <SelectItem value="high">{t("task.high")}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              onClick={handleAddTask}
-              size="sm"
-              className="gap-1"
-            >
-              <Plus className="h-4 w-4" />
-              Adicionar
-            </Button>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {canWrite && editing && (
+        <form className="task-editor space-y-3" key={current?.id ?? "new"} onSubmit={save}>
+          <div><Label htmlFor="task-description">Descrição</Label><Input id="task-description" name="description" defaultValue={current?.description} maxLength={200} required /></div>
+          <div className="field-grid">
+            <div><Label htmlFor="task-priority">Prioridade</Label>
+              <select id="task-priority" name="priority" className="work-select" defaultValue={current?.priority ?? "medium"}>
+                {Object.entries(priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+            <div><Label htmlFor="task-date">Prazo opcional (Brasília)</Label>
+              <Input id="task-date" name="due_date" type="datetime-local" defaultValue={current?.due_date ? dateTimeInput(current.due_date) : ""} />
+            </div>
           </div>
-        </Card>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy}>Salvar tarefa</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancelar</Button>
+          </div>
+        </form>
       )}
-
-      {/* Tasks List */}
-      {tasks.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("section.noTasks")}</p>
-      ) : (
-        <div className="space-y-2">
-          {tasks.map((task) => (
-            <Card
-              key={task.id}
-              className={`p-3 ${task.completed ? "opacity-50" : ""}`}
-            >
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  checked={task.completed}
-                  onCheckedChange={() =>
-                    onTaskToggle && onTaskToggle(task.id)
-                  }
-                  className="mt-1"
-                />
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={`text-sm ${
-                      task.completed ? "line-through text-muted-foreground" : ""
-                    }`}
-                  >
-                    {task.description}
-                  </p>
-                  <div className="flex items-center gap-2 mt-2">
-                    <span
-                      className={`text-xs px-2 py-1 rounded ${
-                        PRIORITY_COLORS[task.priority]
-                      }`}
-                    >
-                      {task.priority === "low"
-                        ? "Baixa"
-                        : task.priority === "medium"
-                          ? "Média"
-                          : "Alta"}
-                    </span>
-                    {task.due_date && (
-                      <span className="text-xs text-muted-foreground">
-                        Vencimento: {task.due_date}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {!disabled && (
-                  <button
-                    onClick={() =>
-                      onTaskDelete && onTaskDelete(task.id)
-                    }
-                    className="p-1 hover:bg-destructive/10 rounded transition-colors"
-                  >
-                    <X className="h-4 w-4 text-destructive" />
-                  </button>
-                )}
-              </div>
-            </Card>
+      {note.tasks.length === 0 ? <p className="text-muted-foreground">Nenhuma tarefa cadastrada.</p> : (
+        <ul className="task-list">
+          {note.tasks.map((task) => (
+            <li key={task.id}>
+              <label className="task-label">
+                <input type="checkbox" checked={task.completed} disabled={busy || !canWrite}
+                  onChange={(event) => {
+                    const completed = event.target.checked;
+                    void act(() => mutateNote(note.id, "/tasks/" + task.id, "PUT", { ...task, completed }));
+                  }} />
+                <span><strong className={task.completed ? "line-through" : ""}>{task.description}</strong>
+                  <small>{priorities[task.priority]}{task.due_date && " · " + formatDeadline(task.due_date) + " (Brasília)"}</small>
+                </span>
+              </label>
+              {canWrite && <div className="flex flex-wrap gap-2">
+                <Button variant="ghost" disabled={busy} onClick={() => setEditing(task)}>Editar</Button>
+                <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() => {
+                  if (window.confirm("Excluir esta tarefa?")) void act(() => mutateNote(note.id, "/tasks/" + task.id, "DELETE"));
+                }}>Excluir</Button>
+              </div>}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   );
 }

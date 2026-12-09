@@ -31,11 +31,22 @@ BASE = "/api/v1"
 @pytest.fixture(scope="module")
 def db_admin():
     with psycopg.connect(dsn, autocommit=True) as db:
-        db.execute("create schema auth; create schema storage")
+        db.execute("create schema auth; create schema storage; create schema realtime")
         db.execute("""create table auth.users (
             id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
             create table storage.buckets (id text, name text, public boolean, file_size_limit integer)""")
         db.execute("create role anon; create role authenticated")
+        db.execute("""create function auth.uid() returns uuid language sql stable
+            as $$select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid$$;
+            create table realtime.messages (payload jsonb, event text, topic text, private boolean,
+                                            extension text default 'broadcast');
+            create function realtime.topic() returns text language sql stable
+            as $$select current_setting('realtime.topic', true)$$;
+            create function realtime.send(jsonb, text, text, boolean) returns void language sql
+            as $$insert into realtime.messages (payload, event, topic, private) values ($1, $2, $3, $4)$$;
+            alter table realtime.messages enable row level security;
+            grant usage on schema realtime to authenticated;
+            grant select on realtime.messages to authenticated;""")
         # Apenas os serviços exclusivos da plataforma são substituídos no teste local.
         for path in sorted(Path("supabase/migrations").glob("*.sql")):
             migration = path.read_text(encoding="utf8")
@@ -66,6 +77,48 @@ def setup(db_admin):
 
 def headers(name):
     return {"X-Test-Actor": name}
+
+
+def test_note_broadcasts_stay_in_the_authorized_workspace(setup, db_admin):
+    client, identities = setup
+    human = headers("ana")
+    personal = "neuranote:personal:" + str(identities["ana"].id)
+    notes = BASE + "/notes"
+    personal_before = db_admin.execute(
+        "select count(*) from realtime.messages where topic=%s", (personal,),
+    ).fetchone()[0]
+    connection = client.post(BASE + "/agents/connections", json={"access_mode": "full"}, headers=human).json()
+    agent = {"Authorization": "Bearer " + connection["token"]}
+    created = client.post(BASE + "/agents/notes", json={"title": "Atualização automática"}, headers=agent)
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    assert client.put(f"{notes}/{note_id}", json={"title": "Atualizada pelo site"}, headers=human).status_code == 200
+    assert client.delete(f"{notes}/{note_id}", headers=human).status_code == 204
+
+    org = client.post(BASE + "/organizations", json={"name": "Espaço em tempo real"}, headers=human).json()
+    organization = "neuranote:organization:" + org["id"]
+    scoped = {"organization_id": org["id"]}
+    shared = client.post(notes, params=scoped, json={"title": "Nota compartilhada"}, headers=human)
+    assert shared.status_code == 201, shared.text
+    db_admin.execute("insert into neuranote.members values (%s, %s, 'viewer')", (org["id"], identities["bia"].id))
+
+    def visible_count(actor, topic):
+        with db_admin.transaction():
+            db_admin.execute("set local role authenticated")
+            db_admin.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(identities[actor].id),))
+            db_admin.execute("select set_config('realtime.topic', %s, true)", (topic,))
+            return db_admin.execute("select count(*) from realtime.messages").fetchone()[0]
+
+    assert visible_count("ana", personal) > personal_before
+    assert visible_count("bia", personal) == 0
+    assert visible_count("ana", organization) > 0
+    assert visible_count("bia", organization) > 0
+    assert visible_count("caio", organization) == 0
+    assert visible_count("ana", "neuranote:organization:invalid") == 0
+    assert db_admin.execute(
+        """select bool_and(payload='{}' and private and event='notes_changed')
+           from realtime.messages where topic in (%s,%s)""", (personal, organization),
+    ).fetchone()[0]
 
 
 def test_personal_agent_memory_and_permissions(setup, db_admin):

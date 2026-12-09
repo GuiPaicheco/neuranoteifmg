@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { Session } from "@supabase/supabase-js";
+import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
-import { request } from "@/lib/api";
+import { ApiError, request } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { demoNotes } from "@/data/demoNotes";
 import type { Note, Priority, Task } from "@/data/notes";
@@ -48,8 +48,12 @@ function useWorkspace() {
   const [selectedId, select] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [notesError, setNotesError] = useState("");
   const [retry, setRetry] = useState(0);
   const version = useRef(0);
+  const mutationVersion = useRef(0);
+  const syncNotes = useRef<(() => Promise<void>) | null>(null);
+  const realtimeCleanup = useRef<Promise<unknown>>(Promise.resolve());
   const identity = session?.user.id;
   const organization = organizations.find((entry) => entry.id === orgId);
   const canWrite = !demo && (!orgId || Boolean(organization && organization.role !== "viewer"));
@@ -68,6 +72,7 @@ function useWorkspace() {
         select(null);
         setRecovery(false);
         setError("");
+        setNotesError("");
       }
     });
     return () => subscription?.data.subscription.unsubscribe();
@@ -81,24 +86,109 @@ function useWorkspace() {
         if (active) {
           setUser(profile);
           setOrganizations(workspaces);
+          setError("");
         }
       }).catch((reason: unknown) => { if (active) setError(errorText(reason)); });
     return () => { active = false; };
   }, [identity, recovery, retry, demo]);
 
   useEffect(() => {
-    if (!identity || recovery || demo) return;
+    const client = supabase;
+    if (!client || !identity || recovery || demo) return;
     const generation = ++version.current;
     let active = true;
+    let pending = false;
+    let inFlight: Promise<void> | null = null;
+    let channel: RealtimeChannel | undefined;
+    let subscribed = false;
+    let retrySnapshot = false;
+    let refreshTimer: number | undefined;
     setLoading(true);
-    setError("");
+    setNotesError("");
     const isCurrent = () => active && generation === version.current;
-    request<ApiNote[]>(notePath("", orgId))
-      .then((result) => { if (isCurrent()) setNotes(result.map(mapNote)); })
-      .catch((reason: unknown) => { if (isCurrent()) setError(errorText(reason)); })
-      .finally(() => { if (isCurrent()) setLoading(false); });
-    return () => { active = false; };
-  }, [identity, orgId, recovery, retry, demo]);
+
+    async function fetchPending() {
+      while (pending && isCurrent()) {
+        pending = false;
+        const beforeRequest = mutationVersion.current;
+        try {
+          const result = await request<ApiNote[]>(notePath("", orgId));
+          if (!isCurrent()) return;
+          // A snapshot in flight can predate a local save whose response arrived first.
+          if (beforeRequest !== mutationVersion.current) {
+            pending = true;
+            continue;
+          }
+          setNotes(result.map(mapNote));
+          select((id) => id && !result.some((note) => note.id === id) ? null : id);
+          setNotesError("");
+          retrySnapshot = false;
+        } catch (reason) {
+          if (!isCurrent()) return;
+          const accessDenied = reason instanceof ApiError && [401, 403, 404].includes(reason.status);
+          retrySnapshot = !accessDenied;
+          if (accessDenied) {
+            setNotes([]);
+            select(null);
+          }
+          setNotesError(errorText(reason));
+        } finally {
+          if (isCurrent()) setLoading(false);
+        }
+      }
+    }
+
+    function sync(): Promise<void> {
+      pending = true;
+      inFlight ??= fetchPending().finally(() => {
+        inFlight = null;
+        if (pending && isCurrent()) return sync();
+      });
+      return inFlight;
+    }
+
+    function scheduleRefresh() {
+      if (!isCurrent() || refreshTimer !== undefined) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        void sync();
+      }, 120);
+    }
+
+    function refreshVisible() {
+      if (document.visibilityState === "visible") scheduleRefresh();
+    }
+
+    syncNotes.current = sync;
+    void sync();
+    const topic = orgId ? `neuranote:organization:${orgId}` : `neuranote:personal:${identity}`;
+    void realtimeCleanup.current.then(() => {
+      if (!isCurrent()) return;
+      channel = client.channel(topic, { config: { private: true } });
+      channel.on("broadcast", { event: "notes_changed" }, scheduleRefresh)
+        .subscribe((status) => {
+          if (!isCurrent()) return;
+          subscribed = status === "SUBSCRIBED";
+          // Recover changes made while the subscription was being established.
+          if (subscribed) scheduleRefresh();
+        });
+    });
+    const fallback = window.setInterval(() => {
+      if (!subscribed || retrySnapshot) refreshVisible();
+    }, 10000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("online", refreshVisible);
+
+    return () => {
+      active = false;
+      syncNotes.current = null;
+      window.clearTimeout(refreshTimer);
+      window.clearInterval(fallback);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
+      if (channel) realtimeCleanup.current = client.removeChannel(channel).catch(() => undefined);
+    };
+  }, [identity, orgId, recovery, demo]);
 
   function toggleDemo(enabled: boolean) {
     const url = new URL(window.location.href);
@@ -134,6 +224,7 @@ function useWorkspace() {
     const generation = version.current;
     const result = await request<ApiNote>(notePath(id ? "/" + id : "", orgId), id ? "PUT" : "POST", data);
     if (generation === version.current) {
+      mutationVersion.current++;
       setNotes((all) => [mapNote(result), ...all.filter((note) => note.id !== result.id)]);
       select(result.id);
       await reloadNotes(generation);
@@ -142,44 +233,42 @@ function useWorkspace() {
   }
 
   async function reloadNotes(generation: number) {
-    try {
-      const result = await request<ApiNote[]>(notePath("", orgId));
-      if (generation === version.current) setNotes(result.map(mapNote));
-    } catch (reason) {
-      if (generation === version.current) setError(errorText(reason));
-    }
+    if (generation === version.current) await syncNotes.current?.();
   }
 
   async function mutateNote(id: string, path: string, method: string, body?: unknown) {
     const generation = version.current;
     const result = await request<ApiNote>(notePath("/" + id + path, orgId), method, body);
     if (generation === version.current) {
+      mutationVersion.current++;
       setNotes((all) => all.map((note) => note.id === id ? mapNote(result) : note));
+      await reloadNotes(generation);
     }
   }
 
   return {
     session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations,
-    demo, toggleDemo, organization, orgId, canWrite, loading: !demo && loading, error: demo ? "" : error,
-    refresh: () => setRetry((value) => value + 1),
+    demo, toggleDemo, organization, orgId, canWrite, loading: !demo && loading, error: demo ? "" : notesError || error,
+    refresh: () => {
+      setRetry((value) => value + 1);
+      void syncNotes.current?.();
+    },
     reloadOrganizations, switchSpace, notes: demo ? demoNotes : notes, selectedId, select, saveNote, mutateNote,
     logout: async () => {
       const result = await supabase?.auth.signOut({ scope: "local" });
       if (result?.error) toast.error(result.error.message);
     },
-    link: async (id: string, targetId: string) => {
-      const generation = version.current;
-      await mutateNote(id, "/links", "POST", { target_id: targetId });
-      if (generation === version.current) await reloadNotes(generation);
-    },
+    link: (id: string, targetId: string) => mutateNote(id, "/links", "POST", { target_id: targetId }),
     deleteNote: async (id: string) => {
       const generation = version.current;
       await request(notePath("/" + id, orgId), "DELETE");
       if (generation === version.current) {
+        mutationVersion.current++;
         setNotes((all) => all.filter((note) => note.id !== id).map((note) => ({
           ...note, connections: note.connections.filter((target) => target !== id),
         })));
-        select(null);
+        select((selected) => selected === id ? null : selected);
+        await reloadNotes(generation);
       }
     },
     downloadFile: async (noteId: string, file: Note["attachments"][number]) => {

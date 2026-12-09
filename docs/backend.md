@@ -10,6 +10,8 @@ flowchart LR
     I[IA pessoal do usuário] -->|HTTP com chave revogável| F
     F -->|Valida sessão| A
     F -->|Consultas com Psycopg| P[PostgreSQL]
+    P -->|Avisos de mudanças nas notas| T[Supabase Realtime]
+    T -->|Canal privado do espaço| R
     F -->|Anexos autorizados| S[Supabase Storage]
     C[Supabase Cron] -->|Aciona trabalhos pendentes| F
     F -->|API de envio| B[Brevo]
@@ -24,11 +26,13 @@ As [rotas de notas](../backend/routes/workspace_notes.py) validam o corpo da req
 
 Cada tarefa, anexo e ligação pertence a uma nota. Excluir uma nota remove esses registros pelas chaves estrangeiras. Para anexar um arquivo, o servidor verifica acesso de escrita, aceita as extensões do formulário e limita o tamanho a 10 MB. O bucket é privado, e baixar um anexo exige autorização para acessar a nota correspondente. A remoção do registro enfileira a limpeza do arquivo no Storage.
 
+Quando uma nota é criada, alterada ou excluída, o PostgreSQL envia um aviso sem conteúdo pelo Supabase Realtime. O navegador recarrega o espaço aberto pela API, o que atualiza a lista, as tarefas e o grafo em segundo plano. Para o espaço pessoal, o canal é restrito ao titular. Para uma organização, podem entrar o administrador e os membros. Ao reconectar, o navegador busca a versão mais recente. Enquanto o canal está indisponível, o site consulta a API periodicamente com a aba visível.
+
 **Demonstração.** Crie a nota “Apresentação” com o texto `Veja [[Referências]]`. Abra o grafo, siga a ligação, volte à nota, anexe um TXT e baixe o arquivo. Mostre a diferença entre o registro no PostgreSQL e o objeto no Storage.
 
 ## Integração com a IA pessoal
 
-O NeuraNote usa as próprias notas pessoais como memória. Uma nota de **Preferências** pode registrar que o usuário prefere resumos em tópicos. Uma de **Projetos** pode guardar decisões, responsáveis e próximos passos. A IA pode relacionar essas notas com `[[Título]]` ou por ID. Quando houver uma data ou ação a acompanhar, ela pode criar uma tarefa na nota correspondente. As alterações aparecem na interface e o histórico identifica a conexão que as fez. Use **Atualizar notas** para recarregar mudanças externas durante uma sessão aberta.
+O NeuraNote usa as próprias notas pessoais como memória. Uma nota de **Preferências** pode registrar que o usuário prefere resumos em tópicos. Uma de **Projetos** pode guardar decisões, responsáveis e próximos passos. A IA pode relacionar essas notas com `[[Título]]` ou por ID. Quando houver uma data ou ação a acompanhar, ela pode criar uma tarefa na nota correspondente. As alterações aparecem automaticamente na interface e o histórico identifica a conexão que as fez.
 
 1. Aplique as migrações do Supabase e inicie o backend. As conexões ficam no esquema privado.
 2. Em **Conta → IA pessoal**, escolha **Visualizar**, **Editar**, **Criar** ou **Editar/Criar/Visualizar** e clique em **Gerar Prompt**. As três primeiras opções concedem apenas a operação indicada. Se precisar entregar à IA os IDs e campos de uma nota ou tarefa específica, use **Copiar referência** no item.

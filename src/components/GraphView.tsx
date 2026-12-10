@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +8,7 @@ import {
 import { CategoryBadge } from "./NotesList";
 import { branchIds, graphLayout, type GraphMode, type GraphOrganization, type Point } from "@/lib/graphLayout";
 import { placeGraphLabels } from "@/lib/graphLabels";
-import { useStore } from "@/store/useStore";
+import { useStore, type Note } from "@/store/useStore";
 
 type Offsets = Record<string, Point>;
 type LayoutKey = GraphMode | `${GraphMode}-themes`;
@@ -73,8 +73,10 @@ function graphBounds(positions: Record<string, Point>, offsets: Offsets = {}) {
   return Number.isFinite(left) ? { left, right, top, bottom } : { left: 0, right: 0, top: 0, bottom: 0 };
 }
 
-export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
-  const { notes, loading, error, refresh, demo, user, orgId } = useStore();
+export function GraphView({ notes, agentFilter, onOpen, onClose }: {
+  notes: Note[]; agentFilter: ReactNode; onOpen: (id: string) => void; onClose: () => void;
+}) {
+  const { loading, error, refresh, demo, user, orgId } = useStore();
   const storageKey = "neuranote:map:" + (demo ? "demo" : JSON.stringify([user?.id, orgId]));
   const [mode, setMode] = useState<GraphMode>("constellation");
   const [focusId, setFocusId] = useState("");
@@ -341,6 +343,7 @@ export function GraphView({ onOpen, onClose }: { onOpen: (id: string) => void; o
         </div>
       </header>
       <div className="graph-tools">
+        {agentFilter}
         <span className="graph-count"><GitBranch aria-hidden="true" /> {notes.length} {notes.length === 1 ? "nota" : "notas"} · {layout.edges.length} {layout.edges.length === 1 ? "conexão" : "conexões"}</span>
         <label className="graph-branch"><input type="checkbox" checked={branch} onChange={(event) => setBranch(event.target.checked)} /> Arrastar ramo</label>
         <DropdownMenu>

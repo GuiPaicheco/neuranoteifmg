@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, RefreshCw, Search, UserRound, Users, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CATEGORIES, type Note } from "@/data/notes";
 import { request } from "@/lib/api";
+import { noteAgents } from "@/lib/noteAgents";
 import { errorText, useStore } from "@/store/useStore";
 
 type View = "notes" | "tasks" | "graph" | "organizations" | "account";
@@ -37,6 +38,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   );
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [agentId, setAgentId] = useState("");
   const [editing, setEditing] = useState<Note | "new" | null>(null);
   const [noteTab, setNoteTab] = useState<NoteTab>("note");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -127,15 +129,31 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     store.switchSpace(id);
     setSearch("");
     setCategory("");
+    setAgentId("");
     go("notes");
   }
 
-  const selected = store.notes.find((note) => note.id === store.selectedId);
+  const agents = useMemo(() => noteAgents(store.notes), [store.notes]);
+  const activeAgent = !store.demo && !store.orgId && agents.some(({ id }) => id === agentId) ? agentId : "";
+  const notesByAgent = useMemo(() => activeAgent
+    ? store.notes.filter((note) => note.created_by_agent_id === activeAgent)
+    : store.notes, [activeAgent, store.notes]);
+  const agentFilter = !store.demo && !store.orgId && (
+    <select aria-label="Filtrar por IA" className="work-select max-w-full agent-filter" value={activeAgent} onChange={(event) => {
+      setAgentId(event.target.value);
+      store.select(null);
+    }}>
+      <option value="">IA: todas as origens</option>
+      {agents.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  );
+  const selected = notesByAgent.find((note) => note.id === store.selectedId);
   const query = searchable(search.trim());
-  const filtered = store.notes.filter((note) =>
+  const filtered = notesByAgent.filter((note) =>
     (!category || note.category === category) &&
     [note.title, note.content, ...note.keywords].some((value) => searchable(value).includes(query)),
   );
+  const hasFilters = Boolean(query || category || activeAgent);
   const openTasks = store.notes.reduce((count, note) => count + note.tasks.filter((task) => !task.completed).length, 0);
   const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
@@ -150,7 +168,8 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }
 
   if (view === "graph") {
-    return <GraphView key={store.demo ? "demo" : store.orgId} onOpen={openNote} onClose={() => go("notes")} />;
+    return <GraphView key={store.demo ? "demo" : store.orgId} notes={notesByAgent} agentFilter={agentFilter}
+      onOpen={openNote} onClose={() => go("notes")} />;
   }
 
   return (
@@ -229,6 +248,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                   {[...new Set([...CATEGORIES, ...store.notes.map((note) => note.category)])]
                     .map((item) => <option key={item}>{item}</option>)}
                 </select>
+                {agentFilter}
               </div>
               {store.loading ? <div className="notes-loading" role="status"><span className="sr-only">Carregando notas…</span><div /><div /><div /></div> : (
                 filtered.length > 0 ? (
@@ -237,10 +257,10 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                 ) : (
                   <div className="notes-empty">
                     <BookOpen aria-hidden="true" />
-                    <h2>{query || category ? "Nenhum resultado" : "Ainda não há notas neste espaço"}</h2>
-                    <p>{query || category ? "Ajuste a busca ou a categoria." : "As notas deste espaço aparecerão aqui."}</p>
-                    {(query || category) && <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); }}>Limpar filtros</Button>}
-                    {!query && !category && store.canWrite && <Button variant="outline" onClick={() => setEditing("new")}>Criar primeira nota</Button>}
+                    <h2>{hasFilters ? "Nenhum resultado" : "Ainda não há notas neste espaço"}</h2>
+                    <p>{hasFilters ? "Ajuste a busca ou os filtros." : "As notas deste espaço aparecerão aqui."}</p>
+                    {hasFilters && <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); setAgentId(""); }}>Limpar filtros</Button>}
+                    {!hasFilters && store.canWrite && <Button variant="outline" onClick={() => setEditing("new")}>Criar primeira nota</Button>}
                   </div>
                 )
               )}

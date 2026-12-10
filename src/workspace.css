@@ -404,3 +404,4 @@ body { background: hsl(var(--background)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+.note-filters .agent-filter { grid-column: 1 / -1; }

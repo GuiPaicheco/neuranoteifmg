@@ -21,12 +21,14 @@ export interface HistoryEntry {
   action: string;
   summary: string;
   agent_name?: string;
+  agent_id?: string;
 }
 
 export interface Note {
   id: string;
   title: string;
   author?: string | null;
+  created_by_agent_id?: string | null;
   content: string;
   keywords: string[];
   category: string;

@@ -1,8 +1,11 @@
 import os
+from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from struct import pack
 from uuid import UUID, uuid4
 from urllib.parse import urlsplit
+from zlib import compress, crc32
 
 import httpx
 import psycopg
@@ -373,6 +376,25 @@ def test_account_profile_and_welcome(setup, db_admin, monkeypatch):
     monkeypatch.setattr(accounts.httpx, "delete", delete_identity)
     assert client.delete(BASE + "/users/me", headers=headers("dora")).status_code == 204
     assert client.get(BASE + "/users/me", headers=headers("dora")).status_code == 404
+
+
+def test_profile_avatar(setup):
+    client, _ = setup
+    profile = BASE + "/users/me"
+    owner = headers("ana")
+
+    def chunk(kind, data):
+        return pack(">I", len(data)) + kind + data + pack(">I", crc32(kind + data))
+
+    image = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0))
+    image += chunk(b"IDAT", compress((b"\x00" + b"\x99\x55\xcc" * 256) * 256)) + chunk(b"IEND", b"")
+    avatar = "data:image/png;base64," + b64encode(image).decode()
+    assert client.patch(profile, headers=owner, json={"name": "Ana", "avatar": avatar}).json()["avatar"] == avatar
+    assert client.patch(profile, headers=owner, json={"name": "Ana Maria"}).json()["avatar"] == avatar
+    assert client.patch(profile, headers=owner, json={"name": "Ana", "avatar": "data:image/png;base64,é"}).status_code == 422
+    assert client.get(profile, headers=owner).json()["avatar"] == avatar
+    assert client.get(profile, headers=headers("bia")).json()["avatar"] is None
+    assert client.patch(profile, headers=owner, json={"name": "Ana", "avatar": None}).json()["avatar"] is None
 
 
 def test_workspaces_notes_storage_and_reminders(setup, db_admin, monkeypatch):

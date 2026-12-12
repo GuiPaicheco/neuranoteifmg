@@ -1,3 +1,5 @@
+from base64 import b64decode
+from struct import unpack
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
@@ -11,12 +13,27 @@ from backend.middleware.auth import Identity, current_user
 
 router = APIRouter(prefix="/users", tags=["Cadastro"])
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-PROFILE_FIELDS = "id, name, bio, account_kind, organization_name, participants, account_revision"
+PROFILE_FIELDS = "id, name, bio, account_kind, organization_name, participants, account_revision, avatar"
+AVATAR_PREFIX = "data:image/png;base64,"
 
 
 class ProfileUpdate(BaseModel):
     name: Name
     bio: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    avatar: Annotated[str, Field(max_length=410000)] | None = None
+
+
+def validate_avatar(avatar: str | None):
+    if avatar is None:
+        return
+    try:
+        image = b64decode(avatar.removeprefix(AVATAR_PREFIX), validate=True) if avatar.startswith(AVATAR_PREFIX) else b""
+    except ValueError:
+        image = b""
+    if (len(image) >= 45 and image[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            and unpack(">II", image[16:24]) == (256, 256) and image.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")):
+        return
+    raise HTTPException(422, "Escolha uma imagem válida para a foto de perfil.")
 
 
 class ParticipantInput(BaseModel):
@@ -43,9 +60,13 @@ def profile(user: Identity = Depends(current_user), db=Depends(database, scope="
 
 @router.patch("/me")
 def update_profile(data: ProfileUpdate, user: Identity = Depends(current_user), db=Depends(database, scope="function")):
+    replace_avatar = "avatar" in data.model_fields_set
+    if replace_avatar:
+        validate_avatar(data.avatar)
     result = db.execute(
-        f"update neuranote.profiles set name=%s, bio=%s where id=%s returning {PROFILE_FIELDS}",
-        (data.name, data.bio, user.id),
+        f"""update neuranote.profiles set name=%s, bio=%s, avatar=case when %s then %s else avatar end
+            where id=%s returning {PROFILE_FIELDS}""",
+        (data.name, data.bio, replace_avatar, data.avatar, user.id),
     ).fetchone()
     if not result:
         raise HTTPException(404, "Perfil indisponível")

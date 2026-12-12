@@ -1,3 +1,4 @@
+from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 from html import escape
 
@@ -6,6 +7,24 @@ import httpx
 from backend.config import settings
 
 RETRY_WINDOW = timedelta(minutes=25)
+
+
+def post_transactional_email(payload):
+    return httpx.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": settings.brevo_api_key}, json=payload, timeout=5,
+    )
+
+
+def send_graph_email(recipient: str, image: bytes):
+    response = post_transactional_email({
+        "sender": {"name": "NeuraNote", "email": settings.email_from},
+        "to": [{"email": recipient}],
+        "subject": "Seu grafo de conhecimento do NeuraNote",
+        "textContent": "Segue em anexo o grafo de conhecimento que você exportou no NeuraNote.",
+        "attachment": [{"name": "neuranote-grafo.png", "content": b64encode(image).decode("ascii")}],
+    })
+    response.raise_for_status()
 
 
 def enqueue_reminders(db):
@@ -61,10 +80,7 @@ def send_email(delivery, task):
         "messageVersions": [{"to": [{"email": delivery["email"]}]}],
     }
     try:
-        response = httpx.post(
-            "https://api.brevo.com/v3/smtp/email",
-            headers={"api-key": settings.brevo_api_key}, json=payload, timeout=5,
-        )
+        response = post_transactional_email(payload)
     except httpx.RequestError:
         return "retry", None
     if response.is_success:

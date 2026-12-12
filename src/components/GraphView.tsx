@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Mail, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -8,6 +9,8 @@ import {
 import { CategoryBadge } from "./NotesList";
 import { branchIds, graphLayout, type GraphMode, type GraphOrganization, type Point } from "@/lib/graphLayout";
 import { placeGraphLabels } from "@/lib/graphLabels";
+import { ApiError, request } from "@/lib/api";
+import { graphEdgePath, renderGraphPng } from "@/lib/graphExport";
 import { useStore, type Note } from "@/store/useStore";
 
 type Offsets = Record<string, Point>;
@@ -85,6 +88,7 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   const [camera, setCamera] = useState<Camera>(initialCamera);
   const [size, setSize] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [measure] = useState(() => {
     const context = document.createElement("canvas").getContext("2d");
     if (context) context.font = '500 13px Inter, sans-serif';
@@ -327,6 +331,27 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
     });
   }
 
+  async function exportGraph() {
+    if (demo || !user) {
+      toast.info("Entre na sua conta para receber o grafo por e-mail.", {
+        action: { label: "Entrar", onClick: () => window.location.assign("/entrar") },
+      });
+      return;
+    }
+    setExporting(true);
+    try {
+      const image = await renderGraphPng(notes, layout, offsets, graphBounds(layout.positions, offsets), mode);
+      const form = new FormData();
+      form.append("image", image, "neuranote-grafo.png");
+      await request<void>("/graph/email", "POST", form);
+      toast.success("Grafo enviado para o e-mail da sua conta.");
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Não foi possível enviar o grafo. Tente novamente.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <main className="graph-screen" data-mode={mode}>
       <header className="graph-screen-header">
@@ -362,6 +387,9 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
             <DropdownMenuItem onSelect={() => organize(organization)}>Restaurar posições</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <Button variant="outline" className="graph-organize" disabled={!notes.length || exporting} onClick={exportGraph}>
+          <Mail aria-hidden="true" /> {exporting ? "Enviando…" : "Exportar para o e-mail"}
+        </Button>
         <div className="graph-controls" aria-label="Zoom e organização">
           <button aria-label="Reduzir zoom" disabled={camera.zoom <= minZoom} onClick={() => setCamera((current) => zoomAt(current, .8))}><Minus aria-hidden="true" /></button>
           <output aria-live="polite">{Math.round(camera.zoom * 100)}%</output>
@@ -375,11 +403,7 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
         onLostPointerCapture={finishDrag} onKeyDown={handleKeys}>
         <svg aria-hidden="true">
           {layout.edges.map(({ from, to, branch: treeEdge }) => {
-            const a = screen[from], b = screen[to];
-            const bend = (a.x + b.x) / 2;
-            const path = mode === "tree"
-              ? `M${a.x},${a.y} C${bend},${a.y} ${bend},${b.y} ${b.x},${b.y}`
-              : `M${a.x},${a.y} L${b.x},${b.y}`;
+            const path = graphEdgePath(screen[from], screen[to], mode);
             return <path key={from + "/" + to} d={path} data-active={from === focused?.id || to === focused?.id || undefined}
               data-cross={mode === "tree" && !treeEdge || undefined} />;
           })}

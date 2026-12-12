@@ -7,7 +7,7 @@ from psycopg_pool import PoolTimeout
 
 from backend.config import settings
 from backend.database import pool
-from backend.routes import accounts, agents, workspaces, workspace_notes
+from backend.routes import accounts, agents, graph, workspaces, workspace_notes
 from backend.routes.notification_jobs import router as jobs
 
 
@@ -27,7 +27,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-for router in (accounts.router, workspaces.router, workspace_notes.router, agents.router, jobs):
+for router in (accounts.router, workspaces.router, workspace_notes.router, agents.router, graph.router, jobs):
     app.include_router(router, prefix="/api/v1")
 
 

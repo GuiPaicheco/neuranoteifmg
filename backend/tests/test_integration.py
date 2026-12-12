@@ -274,6 +274,47 @@ def test_agent_prompt_modes_and_identity(setup, mode, can_view, can_edit, can_cr
         assert persisted["history"][0]["agent_name"] == f"IA {mode}"
 
 
+def test_account_modes_preserve_notes_and_record_participants(setup):
+    client, _ = setup
+    profile = BASE + "/users/me"
+    account = profile + "/account"
+    notes = BASE + "/notes"
+    ana = headers("ana")
+    bia = headers("bia")
+    assert client.get(profile, headers=ana).json()["account_kind"] is None
+    assert client.put(account, json={"kind": "personal", "revision": 0}, headers=ana).json()["account_kind"] == "personal"
+    original = client.post(notes, json={"title": "Nota anterior à conversão"}, headers=ana).json()
+
+    configure = {"kind": "organization", "revision": 1, "organization_name": "Laboratório",
+                 "participants": [{"name": "Ana"}, {"name": "Bruna"}]}
+    assert client.put(account, json={**configure, "participants": []}, headers=ana).status_code == 422
+    configured = client.put(account, json=configure, headers=ana)
+    assert configured.status_code == 200, configured.text
+    result = configured.json()
+    assert result["account_kind"] == "organization"
+    assert result["organization_name"] == "Laboratório"
+    assert client.get(f"{notes}/{original['id']}", headers=ana).status_code == 200
+    assert client.get(f"{notes}/{original['id']}", headers=bia).status_code == 404
+
+    ana_profile, bruna_profile = result["participants"]
+    as_bruna = {**ana, "X-NeuraNote-Participant": bruna_profile["id"]}
+    assert client.put(f"{notes}/{original['id']}", json={"title": original["title"]},
+                      headers={**bia, "X-NeuraNote-Participant": bruna_profile["id"]}).status_code == 409
+    edited = client.put(f"{notes}/{original['id']}", json={"title": original["title"], "content": "Compartilhada"}, headers=as_bruna)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["history"][0]["participant_name"] == "Bruna"
+
+    assert client.put(account, json=configure, headers=ana).status_code == 409
+    replacement = {**configure, "revision": result["account_revision"], "participants": [ana_profile]}
+    assert client.put(account, json=replacement, headers=ana).json()["participants"] == [ana_profile]
+    assert client.post(notes, json={"title": "Perfil removido"}, headers=as_bruna).status_code == 409
+    assert client.put(account, json={"kind": "personal", "revision": 3}, headers=ana).status_code == 409
+
+    other = client.put(account, json={**configure, "revision": 0}, headers=bia)
+    assert other.status_code == 200
+    assert other.json()["participants"][0]["id"] != ana_profile["id"]
+
+
 def test_account_profile_and_welcome(setup, db_admin, monkeypatch):
     client, identities = setup
     assert client.get(BASE + "/users/me").status_code == 401

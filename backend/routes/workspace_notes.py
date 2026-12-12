@@ -1,9 +1,10 @@
+from dataclasses import replace
 from pathlib import PurePath
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from backend.database import database
@@ -18,7 +19,26 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Content = Annotated[str, Field(max_length=100_000)]
 Keywords = Annotated[list[Annotated[str, Field(max_length=80)]], Field(max_length=30)]
 Db = Annotated[object, Depends(database, scope="function")]
+def note_actor(
+    db: Db,
+    user: Annotated[Identity, Depends(current_user)],
+    participant_id: Annotated[UUID | None, Header(alias="X-NeuraNote-Participant")] = None,
+):
+    if participant_id is None:
+        return user
+    row = db.execute(
+        """select participant->>'name' as name
+           from neuranote.profiles p cross join lateral jsonb_array_elements(p.participants) participant
+           where p.id=%s and p.account_kind='organization' and participant->>'id'=%s""",
+        (user.id, str(participant_id)),
+    ).fetchone()
+    if not row:
+        raise HTTPException(409, "Escolha novamente quem está usando esta conta.")
+    return replace(user, participant_id=participant_id, participant_name=row["name"])
+
+
 User = Annotated[Identity, Depends(current_user)]
+NoteUser = Annotated[Identity, Depends(note_actor)]
 MAX_FILE_BYTES = 10 * 1024 * 1024
 FILE_TYPES = {
     ".pdf": "pdf", ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image",
@@ -74,12 +94,12 @@ def read_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None = 
 
 
 @router.post("", status_code=201)
-def create_note(data: NoteInput, user: User, db: Db, organization_id: UUID | None = None):
+def create_note(data: NoteInput, user: NoteUser, db: Db, organization_id: UUID | None = None):
     return NoteService(notes_in(db, user, organization_id, write=True), user).save(data)
 
 
 @router.put("/{note_id}")
-def update_note(note_id: UUID, data: NoteInput, user: User, db: Db, organization_id: UUID | None = None):
+def update_note(note_id: UUID, data: NoteInput, user: NoteUser, db: Db, organization_id: UUID | None = None):
     return replace_note(note_id, data, user, db, organization_id)
 
 
@@ -88,7 +108,7 @@ def replace_note(note_id: UUID, data: NoteReplacement, user: Identity, db, organ
 
 
 @router.delete("/{note_id}", status_code=204)
-def delete_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None = None):
+def delete_note(note_id: UUID, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     note = repo.get(note_id)
     if note["author"] != user.id and repo.space.role != "admin":
@@ -98,13 +118,13 @@ def delete_note(note_id: UUID, user: User, db: Db, organization_id: UUID | None 
 
 
 @router.post("/{note_id}/links")
-def connect(note_id: UUID, data: LinkInput, user: User, db: Db, organization_id: UUID | None = None):
+def connect(note_id: UUID, data: LinkInput, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     return NoteService(repo, user).link(note_id, data.target_id)
 
 
 @router.post("/{note_id}/tasks", status_code=201)
-def create_task(note_id: UUID, data: TaskInput, user: User, db: Db, organization_id: UUID | None = None):
+def create_task(note_id: UUID, data: TaskInput, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     add_task(repo, note_id, data, user)
     return repo.list(note_id)[0]
@@ -121,7 +141,7 @@ def add_task(repo, note_id: UUID, data: TaskInput, user: Identity):
 
 
 @router.put("/{note_id}/tasks/{task_id}")
-def update_task(note_id: UUID, task_id: UUID, data: TaskInput, user: User, db: Db, organization_id: UUID | None = None):
+def update_task(note_id: UUID, task_id: UUID, data: TaskInput, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     change_task(repo, note_id, task_id, data, user)
     return repo.list(note_id)[0]
@@ -152,7 +172,7 @@ def change_task(repo, note_id: UUID, task_id: UUID, data: TaskReplacement, user:
 
 
 @router.delete("/{note_id}/tasks/{task_id}")
-def delete_task(note_id: UUID, task_id: UUID, user: User, db: Db, organization_id: UUID | None = None):
+def delete_task(note_id: UUID, task_id: UUID, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     repo.get(note_id)
     if not db.execute("delete from neuranote.tasks where id=%s and note_id=%s returning id", (task_id, note_id)).fetchone():
@@ -162,7 +182,7 @@ def delete_task(note_id: UUID, task_id: UUID, user: User, db: Db, organization_i
 
 
 @router.post("/{note_id}/files", status_code=201)
-def upload(note_id: UUID, file: UploadFile, user: User, db: Db, organization_id: UUID | None = None):
+def upload(note_id: UUID, file: UploadFile, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     repo.get(note_id)
     name = PurePath((file.filename or "").replace(chr(92), "/")).name[:200]
@@ -197,7 +217,7 @@ def download(note_id: UUID, file_id: UUID, user: User, db: Db, organization_id: 
 
 
 @router.delete("/{note_id}/files/{file_id}")
-def delete_file(note_id: UUID, file_id: UUID, user: User, db: Db, organization_id: UUID | None = None):
+def delete_file(note_id: UUID, file_id: UUID, user: NoteUser, db: Db, organization_id: UUID | None = None):
     repo = notes_in(db, user, organization_id, write=True)
     repo.get(note_id)
     if not db.execute(

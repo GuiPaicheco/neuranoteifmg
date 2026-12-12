@@ -24,7 +24,7 @@ app = FastAPI(title="NeuraNote API", version="2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=settings.allowed_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-NeuraNote-Participant"],
 )
 
 for router in (accounts.router, workspaces.router, workspace_notes.router, agents.router, graph.router, jobs):

@@ -19,6 +19,8 @@ class NoteService:
                  "action": action, "summary": summary, "modified_by": str(self.actor.id)}
         if self.actor.agent_id:
             entry.update(agent_id=str(self.actor.agent_id), agent_name=self.actor.agent_name)
+        if self.actor.participant_id:
+            entry.update(participant_id=str(self.actor.participant_id), participant_name=self.actor.participant_name)
         self.db.execute(
             """update neuranote.notes set updated_at=now(), history=%s || history where id=%s""",
             (Jsonb([entry]), note_id),

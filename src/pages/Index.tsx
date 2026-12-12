@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -31,6 +31,29 @@ const navigation = [
 
 function searchable(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
+}
+
+function CommandResults({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const parent = list.current;
+    const track = parent?.querySelector<HTMLElement>("[cmdk-list-sizer]");
+    if (!parent || !track) return;
+    function positionHighlight() {
+      const active = track.querySelector<HTMLElement>("[cmdk-item][aria-selected=true]:not([hidden])");
+      track.toggleAttribute("data-highlight", Boolean(active));
+      if (!active) return;
+      track.style.setProperty("--selection-y", `${active.offsetTop}px`);
+      track.style.setProperty("--selection-height", `${active.offsetHeight / 42}`);
+    }
+    const selection = new MutationObserver(positionHighlight);
+    selection.observe(track, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected", "hidden"] });
+    const size = new ResizeObserver(positionHighlight);
+    size.observe(track);
+    positionHighlight();
+    return () => { selection.disconnect(); size.disconnect(); };
+  }, []);
+  return <CommandList ref={list}>{children}</CommandList>;
 }
 
 export default function Index({ accessForm = false }: { accessForm?: boolean }) {
@@ -215,12 +238,18 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
 
   const commandPalette = (
     <Dialog open={palette} onOpenChange={setPalette}>
-      <DialogContent className="workspace-command p-0">
+      <DialogContent className="workspace-command p-0" overlayClassName="backdrop-blur-sm"
+        onKeyDownCapture={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            setPalette(false);
+          }
+        }}>
         <DialogTitle className="sr-only">Busca rápida</DialogTitle>
         <DialogDescription className="sr-only">Procure uma nota ou abra uma seção do espaço de trabalho.</DialogDescription>
         <Command filter={(value, term, keywords) => Number(searchable([value, ...(keywords ?? [])].join(" ")).includes(searchable(term)))}>
           <CommandInput placeholder="Buscar notas ou abrir uma seção…" aria-label="Busca rápida" />
-          <CommandList>
+          <CommandResults>
             <CommandEmpty>Nenhum resultado.</CommandEmpty>
             <CommandGroup heading="Navegar">
               {navigation.map(({ id, label, icon: Icon }) => <CommandItem key={id} value={label} onSelect={() => {
@@ -235,7 +264,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                 openNote(note.id);
               }}><BookOpen aria-hidden="true" /> {note.title}</CommandItem>)}
             </CommandGroup>
-          </CommandList>
+          </CommandResults>
         </Command>
       </DialogContent>
     </Dialog>

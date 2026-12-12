@@ -8,6 +8,7 @@ import { AccountPanel } from "@/components/AccountPanel";
 import { FirstAccess, ParticipantPicker } from "@/components/AccountMode";
 import { ActivityPanel } from "@/components/ActivityPanel";
 import { CategoryManager } from "@/components/CategoryManager";
+import { CopyContext } from "@/components/CopyContext";
 import { GraphView } from "@/components/GraphView";
 import { Logo } from "@/components/Logo";
 import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
@@ -362,6 +363,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
               <div className="panel-heading collection-heading">
                 <div><h1>Notas</h1><p>{store.organization?.name ?? store.user.organization_name ?? "Espaço pessoal"}</p></div>
                 <div className="flex flex-wrap gap-2">
+                  <CopyContext key={store.orgId} notes={store.notes} />
                   <Button variant="outline" size="icon" onClick={store.refresh} disabled={store.loading}
                     aria-label="Atualizar notas" title="Atualizar notas"><RefreshCw aria-hidden="true" /></Button>
                   {store.canWrite && <Button disabled={store.pendingNotes.length > 0} onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}

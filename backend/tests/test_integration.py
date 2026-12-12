@@ -400,6 +400,36 @@ def test_profile_avatar(setup):
     assert client.patch(profile, headers=owner, json={"name": "Ana", "avatar": None}).json()["avatar"] is None
 
 
+def test_agent_connection_check(setup, db_admin):
+    client, _ = setup
+    agents = BASE + "/agents"
+    owner = headers("ana")
+    connection = client.post(agents + "/connections", json={"access_mode": "create"}, headers=owner).json()
+    other = client.post(agents + "/connections", json={"access_mode": "view"}, headers=owner).json()
+    agent = {"Authorization": "Bearer " + connection["token"]}
+    other_agent = {"Authorization": "Bearer " + other["token"]}
+    path = f"{agents}/connections/{connection['id']}/check"
+
+    assert client.post(path, headers=headers("bia")).status_code == 404
+    issued = client.post(path, headers=owner)
+    assert issued.status_code == 201 and issued.headers["Cache-Control"] == "no-store"
+    first = issued.json()
+    current = client.post(path, headers=owner).json()
+    status = lambda check, user: client.get(path, params={"check_id": check["id"]}, headers=user)
+    assert status(first, owner).json()["status"] == "expired"
+    assert status(current, owner).json()["status"] == "waiting"
+    assert status(current, headers("bia")).status_code == 404
+    assert client.post(agents + "/check", json={"code": current["code"]}).status_code == 401
+    assert client.post(agents + "/check", json={"code": first["code"]}, headers=agent).status_code == 404
+    assert client.post(agents + "/check", json={"code": current["code"]}, headers=other_agent).status_code == 404
+    assert client.post(agents + "/check", json={"code": current["code"]}, headers=agent).status_code == 204
+    assert status(current, owner).json()["status"] == "verified"
+    expiring = client.post(path, headers=owner).json()
+    db_admin.execute("update neuranote.agent_connections set check_expires_at=now() where id=%s", (connection["id"],))
+    assert client.post(agents + "/check", json={"code": expiring["code"]}, headers=agent).status_code == 404
+    assert status(expiring, owner).json()["status"] == "expired"
+
+
 def test_workspaces_notes_storage_and_reminders(setup, db_admin, monkeypatch):
     client, identities = setup
     files = {}

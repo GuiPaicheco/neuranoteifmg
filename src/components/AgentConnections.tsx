@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { AgentConnectionCheck } from "@/components/AgentConnectionCheck";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +33,7 @@ export function AgentConnections() {
   const [changingAccess, setChangingAccess] = useState(false);
   const [error, setError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [checking, setChecking] = useState<string | null>(null);
   const access = agentAccessOptions[accessIndex];
 
   useEffect(() => {
@@ -191,6 +193,9 @@ export function AgentConnections() {
                 <p className="text-sm text-muted-foreground">Validade até {formatDeadline(connection.expires_at)}</p>
               </div>
               <div className="agent-connection-actions">
+                <Button type="button" variant="outline" disabled={busy || Date.parse(connection.expires_at) <= Date.now()}
+                  aria-expanded={checking === connection.id}
+                  onClick={() => setChecking((current) => current === connection.id ? null : connection.id)}>Testar conexão</Button>
                 <Button type="button" variant="outline" disabled={busy} onClick={() => {
                   setError("");
                   setRenaming({ id: connection.id, name: connection.name });
@@ -204,6 +209,7 @@ export function AgentConnections() {
                 <Button type="button" variant="outline" onClick={() => void revoke(connection.id)} disabled={busy}
                   aria-label={"Revogar conexão " + connection.name}>Revogar</Button>
               </div>
+              {checking === connection.id && <AgentConnectionCheck key={connection.id} id={connection.id} onClose={() => setChecking(null)} />}
               {renaming?.id === connection.id && (
                 <form className="w-full space-y-2" onSubmit={saveName}>
                   <Label htmlFor="rename-agent">Novo nome da IA</Label>

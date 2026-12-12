@@ -42,6 +42,20 @@ class AgentIdentification(BaseModel):
     name: AgentName
 
 
+class CheckProof(BaseModel):
+    code: Annotated[str, StringConstraints(min_length=32, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")]
+
+
+class CheckStatus(BaseModel):
+    status: Literal["waiting", "verified", "expired"]
+
+
+class IssuedCheck(BaseModel):
+    code: str
+    id: str
+    expires_at: datetime
+
+
 class Connection(LegacyConnectionInput):
     id: UUID
     access_mode: AccessMode | None
@@ -188,6 +202,56 @@ def authorize_agent(db: Db, credentials: Annotated[HTTPAuthorizationCredentials 
 
 
 Agent = Annotated[AgentAccess, Depends(authorize_agent)]
+
+
+@router.post("/connections/{connection_id}/check", status_code=201, response_model=IssuedCheck)
+def start_check(connection_id: UUID, user: User, db: Db, response: Response):
+    code = token_urlsafe(24)
+    check_id = sha256(code.encode()).hexdigest()
+    row = db.execute(
+        """update neuranote.agent_connections
+            set check_code_hash=%s, check_expires_at=least(now() + interval '5 minutes', expires_at),
+                check_verified_at=null
+            where id=%s and owner_id=%s and expires_at > now()
+            returning check_expires_at as expires_at""",
+        (check_id, connection_id, user.id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Conexão ativa não encontrada")
+    response.headers["Cache-Control"] = "no-store"
+    return {**row, "code": code, "id": check_id}
+
+
+@router.get("/connections/{connection_id}/check", response_model=CheckStatus)
+def check_status(connection_id: UUID, check_id: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+                 user: User, db: Db, response: Response):
+    row = db.execute(
+        """select case when check_code_hash is distinct from %s then 'expired'
+                       when check_verified_at is not null then 'verified'
+                       when check_expires_at > now() and expires_at > now() then 'waiting'
+                       else 'expired' end as status
+            from neuranote.agent_connections where id=%s and owner_id=%s""",
+        (check_id, connection_id, user.id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Conexão não encontrada")
+    response.headers["Cache-Control"] = "no-store"
+    return row
+
+
+@router.post("/check", status_code=204)
+def confirm_check(data: CheckProof, agent: Agent, db: Db):
+    """Confirma uma chamada HTTP da IA sem consultar ou modificar notas."""
+    row = db.execute(
+        """update neuranote.agent_connections
+            set check_verified_at=coalesce(check_verified_at, now())
+            where id=%s and check_code_hash=%s and check_expires_at > now() and expires_at > now()
+            returning id""",
+        (agent.actor.agent_id, sha256(data.code.encode()).hexdigest()),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Código de teste inválido, substituído ou expirado")
+    return Response(status_code=204)
 
 
 @router.put("/identity", response_model=Connection)

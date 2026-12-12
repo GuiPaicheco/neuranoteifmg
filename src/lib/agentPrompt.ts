@@ -19,7 +19,7 @@ export function buildAgentPrompt(apiUrl: string, token: string, mode: AgentAcces
     "## Conexão",
     `URL base: ${apiUrl}\nPermissão: ${access?.label}\nChave válida até: ${expiresAt}`,
     `Use uma ferramenta de requisições HTTP. Acrescente a rota à URL base e envie o cabeçalho Authorization: Bearer ${token} em cada chamada ao NeuraNote. Com corpo JSON, envie Content-Type: application/json.`,
-    "Mantenha a chave privada. Envie-a somente à URL base acima, sem colocá-la em notas, respostas ou URLs. Se a ferramenta oferecer armazenamento de segredos, use-o. Se não puder fazer chamadas HTTP, diga isso ao usuário. Só confirme uma alteração depois que a API retornar sucesso.",
+    "Mantenha a chave privada. Envie-a somente à URL base acima, sem colocá-la em notas, respostas ou URLs. Se a ferramenta oferecer armazenamento de segredos, use-o. Se não puder fazer chamadas HTTP, informe a limitação e indique Copiar contexto na tela Notas do NeuraNote. Só confirme uma alteração depois que a API retornar sucesso.",
     "## Identifique-se",
     'Antes da primeira operação, envie PUT /identity com {"name":"Nome pelo qual você se identifica"} (até 100 caracteres). A API retorna o identificador e o nome da conexão. Se o usuário definiu um nome no NeuraNote, ele tem prioridade. Use a mesma chave para manter o identificador entre sessões. O NeuraNote registra esse identificador nas novas notas e no histórico das ações.',
     "## Rotas autorizadas",

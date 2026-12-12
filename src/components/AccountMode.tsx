@@ -1,14 +1,17 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Building2, Plus, UserRound, X } from "lucide-react";
+import { Building2, ClipboardPaste, Plus, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { PublicHeader } from "@/components/PublicHeader";
 import { request } from "@/lib/api";
+import { participantHeader, participantRows, pastedParticipantNames } from "@/lib/participantPaste";
 import { errorText, useStore, type User } from "@/store/useStore";
 
 type Row = { key: string; id?: string; name: string };
 const emptyRow = (name = ""): Row => ({ key: crypto.randomUUID(), name });
+const participantLimit = 50;
 
 export function OrganizationSetup({ onSaved, onCancel }: { onSaved: () => void; onCancel: () => void }) {
   const { user, setUser } = useStore();
@@ -19,11 +22,43 @@ export function OrganizationSetup({ onSaved, onCancel }: { onSaved: () => void; 
     : [emptyRow(user?.name)]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const [nameColumn, setNameColumn] = useState(0);
+  const [skipHeader, setSkipHeader] = useState(false);
+  const [pasteFeedback, setPasteFeedback] = useState("");
   const existing = user?.account_kind === "organization";
+  const importedRows = participantRows(pasted);
+  const columns = importedRows.reduce((max, row) => Math.max(max, row.length), 0);
+  const occupied = rows.filter((row) => row.id || row.name.trim());
+  const imported = pastedParticipantNames(importedRows, nameColumn, skipHeader, occupied.map((row) => row.name));
+  const tooMany = occupied.length + imported.names.length > participantLimit;
+  const longName = imported.names.some((person) => [...person].length > 100);
+
+  function changePaste(value: string) {
+    setPasted(value);
+    const firstRow = participantRows(value)[0] ?? [];
+    const header = firstRow.findIndex(participantHeader);
+    setNameColumn(Math.max(0, header));
+    setSkipHeader(header >= 0);
+    setPasteFeedback("");
+  }
+
+  function addPasted() {
+    if (!imported.names.length || tooMany || longName) return;
+    setRows([...occupied, ...imported.names.map(emptyRow)]);
+    setPasteFeedback(`${imported.names.length} ${imported.names.length === 1 ? "nome adicionado" : "nomes adicionados"}.${imported.duplicates ? ` ${imported.duplicates} ${imported.duplicates === 1 ? "duplicado ignorado" : "duplicados ignorados"}.` : ""}`);
+    setPasted("");
+    setPasteOpen(false);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user) return;
+    if (pasted.trim()) {
+      setPasteFeedback("Adicione os nomes da lista ou cancele a colagem antes de salvar.");
+      return;
+    }
     setError("");
     setBusy(true);
     try {
@@ -65,10 +100,45 @@ export function OrganizationSetup({ onSaved, onCancel }: { onSaved: () => void; 
               </Button>
             </div>
           ))}
-          <Button type="button" variant="outline" disabled={rows.length >= 50}
-            onClick={() => setRows((current) => [...current, emptyRow()])}>
-            <Plus aria-hidden="true" /> Adicionar participante
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={rows.length >= participantLimit}
+              onClick={() => setRows((current) => [...current, emptyRow()])}>
+              <Plus aria-hidden="true" /> Adicionar participante
+            </Button>
+            {!pasteOpen && <Button type="button" variant="outline" disabled={occupied.length >= participantLimit}
+              onClick={() => { setPasteFeedback(""); setPasteOpen(true); }}>
+              <ClipboardPaste aria-hidden="true" /> Colar lista da planilha
+            </Button>}
+          </div>
+          {pasteOpen && <div className="space-y-3 rounded-lg border p-3">
+            <Label htmlFor="participants-paste">Lista de participantes</Label>
+            <p id="participants-paste-help" className="text-sm text-muted-foreground">Copie a coluna com os nomes da planilha e cole aqui. Se copiar várias colunas, escolha qual contém os nomes.</p>
+            <Textarea id="participants-paste" aria-describedby="participants-paste-help" rows={5} autoFocus
+              placeholder={"Nome completo\nAna Silva\nBruno Souza"} value={pasted} onChange={(event) => changePaste(event.target.value)} />
+            {columns > 1 && <div>
+              <Label htmlFor="participants-paste-column">Coluna dos nomes</Label>
+              <select id="participants-paste-column" className="work-select" value={nameColumn} onChange={(event) => setNameColumn(Number(event.target.value))}>
+                {Array.from({ length: columns }, (_, index) => (
+                  <option key={index} value={index}>Coluna {index + 1}{importedRows[0]?.[index] ? ` · ${importedRows[0][index]}` : ""}</option>
+                ))}
+              </select>
+            </div>}
+            {importedRows.length > 0 && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-primary" checked={skipHeader} onChange={(event) => setSkipHeader(event.target.checked)} />
+              A primeira linha é um cabeçalho
+            </label>}
+            {importedRows.length > 0 && <p className="text-sm text-muted-foreground" aria-live="polite">
+              {imported.names.length} {imported.names.length === 1 ? "nome para adicionar" : "nomes para adicionar"}
+              {imported.duplicates > 0 && ` · ${imported.duplicates} ${imported.duplicates === 1 ? "duplicado" : "duplicados"}`}
+            </p>}
+            {tooMany && <p className="form-error" role="alert">O limite é de {participantLimit} participantes. Há espaço para mais {participantLimit - occupied.length}.</p>}
+            {longName && <p className="form-error" role="alert">Cada nome pode ter até 100 caracteres. Revise a coluna selecionada.</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={addPasted} disabled={!imported.names.length || tooMany || longName}>Adicionar nomes</Button>
+              <Button type="button" variant="ghost" onClick={() => { changePaste(""); setPasteOpen(false); }}>Cancelar colagem</Button>
+            </div>
+          </div>}
+          {pasteFeedback && <p role="status" className="text-sm">{pasteFeedback}</p>}
         </fieldset>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="flex flex-wrap gap-2">

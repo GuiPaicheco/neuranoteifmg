@@ -18,9 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { noteCategories, UNCATEGORIZED, type Note } from "@/data/notes";
 import { request } from "@/lib/api";
-import { noteAgents } from "@/lib/noteAgents";
+import { noteOrigins } from "@/lib/noteAgents";
 import { errorText, useStore, type NoteInput } from "@/store/useStore";
 
 type View = "notes" | "tasks" | "graph" | "account" | "profile";
@@ -69,7 +70,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   const [palette, setPalette] = useState(false);
   const [category, setCategory] = useState("");
   const [categoryManager, setCategoryManager] = useState<"category" | "notes" | null>(null);
-  const [agentId, setAgentId] = useState("");
+  const [originIds, setOriginIds] = useState<string[]>([]);
   const [editing, setEditing] = useState<Note | "new" | null>(null);
   const [draft, setDraft] = useState<{ orgId: string; sessionId: string; input: NoteInput }>();
   const currentWorkspace = useRef({ orgId: store.orgId, sessionId: store.user?.id, view, editing, selectedId: store.selectedId });
@@ -179,7 +180,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     store.switchSpace(id);
     setSearch("");
     setCategory("");
-    setAgentId("");
+    setOriginIds([]);
     go(next);
   }
 
@@ -189,7 +190,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     setEditing(null);
     setDraft(undefined);
     setSearch("");
-    setAgentId("");
+    setOriginIds([]);
     setCategory("");
     void store.saveNote(input).then((id) => {
       onSaved();
@@ -205,29 +206,54 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     });
   }
 
-  const agents = useMemo(() => noteAgents(store.notes), [store.notes]);
-  const activeAgent = !store.orgId && agents.some(({ id }) => id === agentId) ? agentId : "";
-  const notesByAgent = useMemo(() => activeAgent
-    ? store.notes.filter((note) => note.created_by_agent_id === activeAgent)
-    : store.notes, [activeAgent, store.notes]);
-  const agentFilter = !store.orgId && (
-    <select aria-label="Filtrar por IA" className="work-select max-w-full agent-filter" value={activeAgent} onChange={(event) => {
-      setAgentId(event.target.value);
-      store.select(null);
-    }}>
-      <option value="">IA: todas as origens</option>
-      {agents.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-    </select>
+  const origins = useMemo(() => noteOrigins([...store.notes, ...store.pendingNotes], store.user ?? undefined),
+    [store.notes, store.pendingNotes, store.user]);
+  const activeOrigins = new Set([...origins.people, ...origins.agents].filter(({ id }) => originIds.includes(id)).map(({ id }) => id));
+  const matchesOrigin = (note: Note) => !activeOrigins.size || origins.keysByNote.get(note.id)?.some((id) => activeOrigins.has(id));
+  const notesByOrigin = store.notes.filter(matchesOrigin);
+  const agentFilter = (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" className="agent-filter justify-start" aria-label="Filtrar por pessoas e IAs">
+          {activeOrigins.size ? `Origens selecionadas (${activeOrigins.size})` : "Origens: pessoas e IAs"}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-h-[60vh] overflow-y-auto space-y-3">
+        <p className="text-sm text-muted-foreground">Cada pessoa inclui as notas que criou e as notas das IAs sob sua responsabilidade.</p>
+        {([{ title: "Pessoas", options: origins.people }, { title: "IAs", options: origins.agents }]).map(({ title, options }) => (
+          <fieldset key={title} className="space-y-1">
+            <legend className="text-sm font-semibold">{title}</legend>
+            {options.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma origem disponível.</p>}
+            {options.map(({ id, label }) => (
+              <label key={id} className="flex min-h-9 cursor-pointer items-center gap-2 break-words text-sm">
+                <input type="checkbox" checked={activeOrigins.has(id)} onChange={(event) => {
+                  const checked = event.target.checked;
+                  setOriginIds((ids) => checked ? [...ids, id] : ids.filter((value) => value !== id));
+                  store.select(null);
+                }} />
+                <span className="min-w-0">
+                  {label}
+                  {activeOrigins.has(origins.agentOwners.get(id) ?? "") && (
+                    <span className="block text-xs text-muted-foreground">Incluída pela pessoa selecionada</span>
+                  )}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        {activeOrigins.size > 0 && <Button variant="ghost" onClick={() => setOriginIds([])}>Limpar origens</Button>}
+      </PopoverContent>
+    </Popover>
   );
-  const selected = notesByAgent.find((note) => note.id === store.selectedId);
+  const selected = notesByOrigin.find((note) => note.id === store.selectedId);
   const query = searchable(search.trim());
   const categories = ["", ...noteCategories(store.notes)];
   const activeCategory = categories.includes(category) ? category : "";
-  const filtered = [...(activeAgent ? [] : store.pendingNotes), ...notesByAgent].filter((note) =>
+  const filtered = [...store.pendingNotes.filter(matchesOrigin), ...notesByOrigin].filter((note) =>
     (!activeCategory || note.category === activeCategory) &&
     [note.title, note.content, ...note.keywords].some((value) => searchable(value).includes(query)),
   );
-  const hasFilters = Boolean(query || activeCategory || activeAgent);
+  const hasFilters = Boolean(query || activeCategory || activeOrigins.size);
   const openTasks = store.notes.reduce((count, note) => count + note.tasks.filter((task) => !task.completed).length, 0);
   const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
@@ -269,7 +295,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
             <CommandGroup heading="Notas">
               {store.notes.map((note) => <CommandItem key={note.id} value={note.id} keywords={[note.title, note.category, ...note.keywords]} onSelect={() => {
                 setPalette(false);
-                setAgentId("");
+                setOriginIds([]);
                 openNote(note.id);
               }}><BookOpen aria-hidden="true" /> {note.title}</CommandItem>)}
             </CommandGroup>
@@ -280,7 +306,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   );
 
   if (view === "graph") {
-    return <>{commandPalette}<GraphView key={store.orgId} notes={notesByAgent} agentFilter={agentFilter}
+    return <>{commandPalette}<GraphView key={store.orgId} notes={notesByOrigin} agentFilter={agentFilter}
       onOpen={openNote} onClose={() => go("notes")} /></>;
   }
 
@@ -376,7 +402,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                     <BookOpen aria-hidden="true" />
                     <h2>{hasFilters ? "Nenhum resultado" : "Ainda não há notas neste espaço"}</h2>
                     <p>{hasFilters ? "Ajuste a busca ou os filtros." : "As notas deste espaço aparecerão aqui."}</p>
-                    {hasFilters && <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); setAgentId(""); }}>Limpar filtros</Button>}
+                    {hasFilters && <Button variant="outline" onClick={() => { setSearch(""); setCategory(""); setOriginIds([]); }}>Limpar filtros</Button>}
                     {!hasFilters && store.canWrite && <Button variant="outline" disabled={store.pendingNotes.length > 0} onClick={() => setEditing("new")}>Criar primeira nota</Button>}
                   </div>
                 )

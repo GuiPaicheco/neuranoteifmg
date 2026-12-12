@@ -310,12 +310,15 @@ def test_account_modes_preserve_notes_and_record_participants(setup):
     name_url = f"{agents}/connections/{connection['id']}/name"
     assert client.patch(name_url, json={"name": "Outro"}, headers=bia).status_code == 404
     note_from_agent = client.post(agents + "/notes", json={"title": "Nota para testar nome da IA"}, headers=agent).json()
-    renamed = client.patch(name_url, json={"name": "Assistente do laboratório"}, headers=ana)
-    assert renamed.status_code == 200 and renamed.json()["added_by_name"] == "Bruna"
+    assert client.get(f"{notes}/{note_from_agent['id']}", headers=ana).json()["created_by_agent_accountable_name"] == "Bruna"
+    as_ana = {**ana, "X-NeuraNote-Participant": ana_profile["id"]}
+    renamed = client.patch(name_url, json={"name": "Assistente do laboratório"}, headers=as_ana)
+    assert renamed.status_code == 200 and renamed.json()["added_by_name"] == "Ana"
     identified = client.put(agents + "/identity", json={"name": "Codex"}, headers=agent)
     assert identified.json()["name"] == "Assistente do laboratório" and "added_by_name" not in identified.json()
     renamed_origin = client.get(f"{notes}/{note_from_agent['id']}", headers=ana).json()
     assert renamed_origin["created_by_agent_name"] == "Assistente do laboratório"
+    assert renamed_origin["created_by_agent_accountable_name"] == "Ana"
     assert renamed_origin["history"][0]["agent_name"] == "Codex"
     assert client.put(f"{notes}/{original['id']}", json={"title": original["title"]},
                       headers={**bia, "X-NeuraNote-Participant": bruna_profile["id"]}).status_code == 409

@@ -30,8 +30,10 @@ export interface Note {
   id: string;
   title: string;
   author?: string | null;
+  author_name?: string | null;
   created_by_agent_id?: string | null;
   created_by_agent_name?: string | null;
+  created_by_agent_accountable_name?: string | null;
   content: string;
   keywords: string[];
   category: string;

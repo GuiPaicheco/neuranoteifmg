@@ -286,6 +286,7 @@ function useWorkspace() {
       const now = new Date().toISOString();
       setPendingNotes((all) => [{
         ...data, id: optimisticId, createdAt: now, updatedAt: now, location: "",
+        author: user?.id, author_name: participant?.name ?? user?.name,
         connections: [], tasks: [], attachments: [], history: [],
       }, ...all]);
     }

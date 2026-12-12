@@ -123,7 +123,7 @@ export function AgentConnections() {
     setBusy(true);
     setError("");
     try {
-      const saved = await request<Connection>(`/agents/connections/${renaming.id}/name`, "PATCH", { name });
+      const saved = await request<Connection>(`/agents/connections/${renaming.id}/name`, "PATCH", { name }, { participantId: participant?.id });
       setConnections((items) => items?.map((item) => item.id === saved.id ? saved : item) ?? null);
       setRenaming(null);
       setCopyMessage("Nome da IA atualizado.");
@@ -180,7 +180,7 @@ export function AgentConnections() {
               <div className="min-w-0">
                 <strong className="break-words">{connection.name}</strong>
                 <p className="text-sm text-muted-foreground">
-                  {connection.added_by_name ? `Adicionada por ${connection.added_by_name}` : "Autoria da conexão não registrada"}
+                  {connection.added_by_name ? `Responsável pela IA: ${connection.added_by_name}` : "Responsável pela IA não registrado"}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {connection.access_mode

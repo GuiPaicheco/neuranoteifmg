@@ -149,11 +149,12 @@ def update_connection_access(connection_id: UUID, data: ConnectionInput, user: U
 
 
 @router.patch("/connections/{connection_id}/name", response_model=ManagedConnection)
-def rename_connection(connection_id: UUID, data: AgentIdentification, user: User, db: Db):
+def rename_connection(connection_id: UUID, data: AgentIdentification, user: NoteUser, db: Db):
     connection = db.execute(
-        f"""update neuranote.agent_connections set name=%s, name_set_by_owner=true
+        f"""update neuranote.agent_connections set name=%s, name_set_by_owner=true,
+                added_by_name=coalesce(%s, (select name from neuranote.profiles where id=%s))
             where id=%s and owner_id=%s returning {MANAGED_FIELDS}""",
-        (data.name, connection_id, user.id),
+        (data.name, user.participant_name, user.id, connection_id, user.id),
     ).fetchone()
     if not connection:
         raise HTTPException(404, "Conexão não encontrada")

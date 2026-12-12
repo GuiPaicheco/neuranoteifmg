@@ -86,6 +86,7 @@ class NoteRepository:
         return self.db.execute(
             f"""select n.id,n.author,n.title,n.content,n.category,n.keywords,n.history,n.created_at,n.updated_at,
                 n.created_by_agent_id, agent.name as created_by_agent_name,
+                agent.added_by_name as created_by_agent_accountable_name, author_profile.name as author_name,
                 array(
                     select target_id from neuranote.links where source_id=n.id
                     union select source_id from neuranote.links where target_id=n.id
@@ -96,6 +97,7 @@ class NoteRepository:
                     from neuranote.attachments a where a.note_id=n.id),'[]') as attachments
                 from neuranote.notes n
                 left join neuranote.agent_connections agent on agent.id=n.created_by_agent_id and agent.owner_id=n.owner_id
+                left join neuranote.profiles author_profile on author_profile.id=n.author
                 where n.{self.space.column}=%s
                   and (%s::uuid is null or n.id=%s::uuid)
                 order by n.updated_at desc""", (self.space.id, note_id, note_id),

@@ -11,12 +11,13 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from backend.middleware.auth import AGENT_TOKEN_PREFIX, Identity
 from backend.routes import workspace_notes as notes
-from backend.routes.workspace_notes import Db, LinkInput, NoteInput, NoteReplacement, TaskInput, TaskReplacement, User
+from backend.routes.workspace_notes import Db, LinkInput, NoteInput, NoteReplacement, NoteUser, TaskInput, TaskReplacement, User
 from backend.services.workspace_notes import NoteService
 
 router = APIRouter(prefix="/agents", tags=["IA pessoal"])
 agent_bearer = HTTPBearer(auto_error=False, scheme_name="AgentKey")
 CONNECTION_FIELDS = "id, name, access_mode, write_notes, write_tasks, created_at, expires_at"
+MANAGED_FIELDS = f"{CONNECTION_FIELDS}, added_by_name"
 AccessMode = Literal["view", "edit", "create", "full"]
 AgentName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -24,6 +25,10 @@ AgentName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 class ConnectionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     access_mode: AccessMode
+
+
+class NamedConnectionInput(ConnectionInput):
+    name: AgentName | None = None
 
 
 class LegacyConnectionInput(BaseModel):
@@ -44,7 +49,11 @@ class Connection(LegacyConnectionInput):
     expires_at: datetime
 
 
-class IssuedConnection(Connection):
+class ManagedConnection(Connection):
+    added_by_name: str | None
+
+
+class IssuedConnection(ManagedConnection):
     token: str
 
 
@@ -98,43 +107,56 @@ class AgentAccess:
         return repo.list(note_id)[0] if self.can_view else {"note_id": note_id, "task_id": task_id}
 
 
-@router.get("/connections", response_model=list[Connection])
+@router.get("/connections", response_model=list[ManagedConnection])
 def list_connections(user: User, db: Db):
     return db.execute(
-        f"select {CONNECTION_FIELDS} from neuranote.agent_connections where owner_id=%s order by created_at desc",
+        f"select {MANAGED_FIELDS} from neuranote.agent_connections where owner_id=%s order by created_at desc",
         (user.id,),
     ).fetchall()
 
 
 @router.post("/connections", status_code=201, response_model=IssuedConnection)
-def create_connection(data: ConnectionInput | LegacyConnectionInput, user: User, db: Db, response: Response):
-    profile = db.execute("select id from neuranote.profiles where id=%s for key share", (user.id,)).fetchone()
+def create_connection(data: NamedConnectionInput | LegacyConnectionInput, user: NoteUser, db: Db, response: Response):
+    profile = db.execute("select name from neuranote.profiles where id=%s for key share", (user.id,)).fetchone()
     if not profile:
         raise HTTPException(404, "Perfil indisponível")
     token = AGENT_TOKEN_PREFIX + token_urlsafe(32)
     legacy = isinstance(data, LegacyConnectionInput)
     connection = db.execute(
         f"""insert into neuranote.agent_connections
-            (owner_id, name, token_hash, access_mode, write_notes, write_tasks)
-            values (%s, %s, %s, %s, %s, %s) returning {CONNECTION_FIELDS}""",
-        (user.id, data.name if legacy else "IA sem identificação", sha256(token.encode()).hexdigest(),
-         None if legacy else data.access_mode, legacy and data.write_notes, legacy and data.write_tasks),
+            (owner_id, name, token_hash, access_mode, write_notes, write_tasks, added_by_name, name_set_by_owner)
+            values (%s, %s, %s, %s, %s, %s, %s, %s) returning {MANAGED_FIELDS}""",
+        (user.id, data.name or "IA sem identificação", sha256(token.encode()).hexdigest(),
+         None if legacy else data.access_mode, legacy and data.write_notes, legacy and data.write_tasks,
+         user.participant_name or profile["name"], bool(data.name) and not legacy),
     ).fetchone()
     response.headers["Cache-Control"] = "no-store"
     return {**connection, "token": token}
 
 
-@router.patch("/connections/{connection_id}", response_model=Connection)
+@router.patch("/connections/{connection_id}", response_model=ManagedConnection)
 def update_connection_access(connection_id: UUID, data: ConnectionInput, user: User, db: Db):
     connection = db.execute(
         f"""update neuranote.agent_connections
             set access_mode=%s, write_notes=false, write_tasks=false
             where id=%s and owner_id=%s and expires_at > now()
-            returning {CONNECTION_FIELDS}""",
+            returning {MANAGED_FIELDS}""",
         (data.access_mode, connection_id, user.id),
     ).fetchone()
     if not connection:
         raise HTTPException(404, "Conexão ativa não encontrada")
+    return connection
+
+
+@router.patch("/connections/{connection_id}/name", response_model=ManagedConnection)
+def rename_connection(connection_id: UUID, data: AgentIdentification, user: User, db: Db):
+    connection = db.execute(
+        f"""update neuranote.agent_connections set name=%s, name_set_by_owner=true
+            where id=%s and owner_id=%s returning {MANAGED_FIELDS}""",
+        (data.name, connection_id, user.id),
+    ).fetchone()
+    if not connection:
+        raise HTTPException(404, "Conexão não encontrada")
     return connection
 
 
@@ -171,7 +193,8 @@ Agent = Annotated[AgentAccess, Depends(authorize_agent)]
 def identify_agent(data: AgentIdentification, agent: Agent, db: Db):
     """Registra o nome da IA na conexão autenticada e devolve seu identificador estável."""
     connection = db.execute(
-        f"update neuranote.agent_connections set name=%s where id=%s returning {CONNECTION_FIELDS}",
+        f"""update neuranote.agent_connections set name=case when name_set_by_owner then name else %s end
+            where id=%s returning {CONNECTION_FIELDS}""",
         (data.name, agent.actor.agent_id),
     ).fetchone()
     if not connection:

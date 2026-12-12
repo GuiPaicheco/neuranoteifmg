@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, FlaskConical, GitBranch, ListChecks, LogOut, Plus, RefreshCw, Search, UserRound, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, GitBranch, ListChecks, Plus, RefreshCw, Search, UserRound, Users, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
 import { ActivityPanel } from "@/components/ActivityPanel";
@@ -134,11 +134,11 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }
 
   const agents = useMemo(() => noteAgents(store.notes), [store.notes]);
-  const activeAgent = !store.demo && !store.orgId && agents.some(({ id }) => id === agentId) ? agentId : "";
+  const activeAgent = !store.orgId && agents.some(({ id }) => id === agentId) ? agentId : "";
   const notesByAgent = useMemo(() => activeAgent
     ? store.notes.filter((note) => note.created_by_agent_id === activeAgent)
     : store.notes, [activeAgent, store.notes]);
-  const agentFilter = !store.demo && !store.orgId && (
+  const agentFilter = !store.orgId && (
     <select aria-label="Filtrar por IA" className="work-select max-w-full agent-filter" value={activeAgent} onChange={(event) => {
       setAgentId(event.target.value);
       store.select(null);
@@ -157,9 +157,9 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   const openTasks = store.notes.reduce((count, note) => count + note.tasks.filter((task) => !task.completed).length, 0);
   const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
-  if (!store.demo && !store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
-  if (!store.demo && (!store.session || store.recovery)) return <AccessScreen showForm={accessForm || store.recovery} />;
-  if (!store.demo && !store.user) {
+  if (!store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
+  if (!store.session || store.recovery) return <AccessScreen showForm={accessForm || store.recovery} />;
+  if (!store.user) {
     return <main className="session-state">
       {store.error ? <p role="alert">{store.error}</p> : <p role="status">Carregando seu perfil…</p>}
       {store.error && <Button onClick={store.refresh}>Tentar novamente</Button>}
@@ -168,43 +168,39 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }
 
   if (view === "graph") {
-    return <GraphView key={store.demo ? "demo" : store.orgId} notes={notesByAgent} agentFilter={agentFilter}
+    return <GraphView key={store.orgId} notes={notesByAgent} agentFilter={agentFilter}
       onOpen={openNote} onClose={() => go("notes")} />;
   }
 
   return (
-    <div className={"workspace" + (store.demo ? " workspace-demo" : "")}>
+    <div className="workspace">
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
       <aside className="workspace-nav">
         <div className="workspace-brand">
           <img src="/LogoSimplificada.png" alt="" width={34} height={34} />
           <span>NeuraNote</span>
         </div>
-        {store.demo ? <div className="workspace-mode"><FlaskConical aria-hidden="true" /> Demonstração</div> : (
-          <div className="workspace-switch">
-            <label htmlFor="active-space">Espaço de trabalho</label>
-            <select id="active-space" className="work-select" value={store.orgId} onChange={(event) => changeSpace(event.target.value)}>
-              <option value="">Pessoal</option>
-              {store.organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-            </select>
-          </div>
-        )}
+        <div className="workspace-switch">
+          <label htmlFor="active-space">Espaço de trabalho</label>
+          <select id="active-space" className="work-select" value={store.orgId} onChange={(event) => changeSpace(event.target.value)}>
+            <option value="">Pessoal</option>
+            {store.organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+          </select>
+        </div>
         <nav aria-label="Navegação principal">
-          {navigation.filter(({ id }) => !store.demo || id === "notes" || id === "tasks" || id === "graph").map(({ id, label, icon: Icon }) => (
+          {navigation.map(({ id, label, icon: Icon }) => (
             <button key={id} className={"nav-" + id} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
               <Icon aria-hidden="true" /><span>{label}</span>
             </button>
           ))}
         </nav>
-        {store.demo ? <button className="leave-demo" aria-label="Sair da demonstração" onClick={() => { go("notes"); store.toggleDemo(false); }}>
-          <LogOut aria-hidden="true" /> <span className="leave-full">Sair da demonstração</span><span className="leave-short">Sair</span>
-        </button> : <button className="workspace-profile" onClick={() => go("account")}>
+        <button className="workspace-profile" onClick={() => go("account")}>
           <span className="profile-monogram">{store.user?.name.trim().slice(0, 1).toUpperCase()}</span>
           <span><strong>{store.user?.name}</strong><small>Minha conta</small></span>
-        </button>}
+        </button>
       </aside>
       <main ref={workspaceContent} id="conteudo" tabIndex={-1} className="workspace-content">
-        {invite && !store.demo && <section className="invite-banner" aria-label="Convite para organização">
+        {invite && <section className="invite-banner" aria-label="Convite para organização">
           <div><strong>Você recebeu um convite</strong><p>Confirme a entrada com a conta que recebeu o convite.</p></div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={acceptInvite} disabled={accepting}>{accepting ? "Aceitando…" : "Aceitar convite"}</Button>
@@ -225,10 +221,10 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
           <div className={"notes-layout" + (selected ? " has-selection" : "")}>
             <section className="work-panel note-list-pane">
               <div className="panel-heading collection-heading">
-                <div><h1>Notas</h1><p>{store.demo ? "Acervo de demonstração" : store.organization?.name ?? "Espaço pessoal"}</p></div>
+                <div><h1>Notas</h1><p>{store.organization?.name ?? "Espaço pessoal"}</p></div>
                 <div className="flex flex-wrap gap-2">
-                  {!store.demo && <Button variant="outline" size="icon" onClick={store.refresh} disabled={store.loading}
-                    aria-label="Atualizar notas" title="Atualizar notas"><RefreshCw aria-hidden="true" /></Button>}
+                  <Button variant="outline" size="icon" onClick={store.refresh} disabled={store.loading}
+                    aria-label="Atualizar notas" title="Atualizar notas"><RefreshCw aria-hidden="true" /></Button>
                   {store.canWrite && <Button onClick={() => setEditing("new")}><Plus aria-hidden="true" /> Nova nota</Button>}
                 </div>
               </div>

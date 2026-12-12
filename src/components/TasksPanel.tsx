@@ -9,7 +9,7 @@ import { AgentReferenceButton } from "./AgentReferenceButton";
 const priorities: Record<Priority, string> = { low: "Baixa", medium: "Média", high: "Alta" };
 
 export function TasksPanel({ note }: { note: Note }) {
-  const { canWrite, mutateNote, organization, demo } = useStore();
+  const { canWrite, mutateNote, organization } = useStore();
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -82,7 +82,7 @@ export function TasksPanel({ note }: { note: Note }) {
                 </span>
               </label>
               {canWrite && <div className="flex flex-wrap gap-2">
-                {!organization && !demo && (
+                {!organization && (
                   <AgentReferenceButton label={"Copiar referência para IA da tarefa " + task.description} reference={{
                     note_id: note.id, task_id: task.id, description: task.description,
                     priority: task.priority, completed: task.completed, due_date: task.due_date ?? null,

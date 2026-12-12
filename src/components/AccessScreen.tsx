@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, FlaskConical } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { errorText, useStore } from "@/store/useStore";
 type Mode = "login" | "register" | "forgot";
 
 export function AccessScreen({ showForm }: { showForm: boolean }) {
-  const { recovery, finishRecovery, toggleDemo } = useStore();
+  const { recovery, finishRecovery } = useStore();
   const [mode, setMode] = useState<Mode>("login");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
@@ -92,10 +92,17 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
           <div className="access-intro-content">
             <h1>Memória para você <span>e sua IA.</span></h1>
             <p>Organize notas e tarefas. Conecte sua IA pessoal para registrar preferências, retomar projetos e acompanhar prazos com o seu contexto.</p>
-            <Button className="demo-cta" onClick={() => toggleDemo(true)}>
-              Explorar demonstração <ArrowRight aria-hidden="true" />
+            <Button asChild className="access-cta">
+              <Link to="/entrar">Acessar meu espaço <ArrowRight aria-hidden="true" /></Link>
             </Button>
-            <p className="demo-caption"><FlaskConical aria-hidden="true" /> Dados fictícios, acesso sem conta</p>
+            <details className="access-guide">
+              <summary>Da nota ao grafo <ChevronDown aria-hidden="true" /></summary>
+              <ol>
+                <li><strong>Crie uma nota.</strong> Registre uma ideia, referência ou decisão.</li>
+                <li><strong>Conecte suas ideias.</strong> Use <code>[[Título da nota]]</code> para ligar uma nota a outra.</li>
+                <li><strong>Explore e compartilhe.</strong> Abra o grafo para ver as conexões e enviar a imagem ao seu e-mail.</li>
+              </ol>
+            </details>
           </div>
         </main>
       </div>
@@ -112,10 +119,7 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
           <h1 id="access-title">{mode === "login" && !recovery ? "Acesse seu espaço" : title}</h1>
           {supabase && mode === "login" && !recovery && <p className="access-help">Entre para continuar de onde parou.</p>}
           {!supabase ? (
-            <div className="space-y-4">
-              <p className="form-info" role="status">O acesso às contas está em configuração.</p>
-              <Button asChild className="w-full"><a href="/?demo=1">Explorar demonstração <ArrowRight aria-hidden="true" /></a></Button>
-            </div>
+            <p className="form-info" role="status">O acesso às contas está em configuração.</p>
           ) : (
             <>
               <form onSubmit={submit}>

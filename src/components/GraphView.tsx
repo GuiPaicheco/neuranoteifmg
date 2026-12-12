@@ -79,8 +79,8 @@ function graphBounds(positions: Record<string, Point>, offsets: Offsets = {}) {
 export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   notes: Note[]; agentFilter: ReactNode; onOpen: (id: string) => void; onClose: () => void;
 }) {
-  const { loading, error, refresh, demo, user, orgId } = useStore();
-  const storageKey = "neuranote:map:" + (demo ? "demo" : JSON.stringify([user?.id, orgId]));
+  const { loading, error, refresh, user, orgId } = useStore();
+  const storageKey = "neuranote:map:" + JSON.stringify([user?.id, orgId]);
   const [mode, setMode] = useState<GraphMode>("constellation");
   const [focusId, setFocusId] = useState("");
   const [branch, setBranch] = useState(true);
@@ -332,12 +332,6 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   }
 
   async function exportGraph() {
-    if (demo || !user) {
-      toast.info("Entre na sua conta para receber o grafo por e-mail.", {
-        action: { label: "Entrar", onClick: () => window.location.assign("/entrar") },
-      });
-      return;
-    }
     setExporting(true);
     try {
       const image = await renderGraphPng(notes, layout, offsets, graphBounds(layout.positions, offsets), mode);

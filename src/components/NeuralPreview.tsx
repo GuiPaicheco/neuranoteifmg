@@ -1,9 +1,9 @@
 const nodes = [
-  { x: 310, y: 192, label: "Projeto", primary: true },
+  { x: 310, y: 192, label: "Conectividade", primary: true },
   { x: 154, y: 95, label: "Ideias" },
-  { x: 467, y: 100, label: "Referências" },
-  { x: 495, y: 275, label: "Pesquisa" },
-  { x: 185, y: 302, label: "Tarefas" },
+  { x: 467, y: 100, label: "Tarefas" },
+  { x: 495, y: 275, label: "Contexto" },
+  { x: 185, y: 302, label: "Inteligência Artificial" },
   { x: 58, y: 218 }, { x: 301, y: 57 }, { x: 567, y: 189 }, { x: 340, y: 353 },
   { x: 83, y: 70 }, { x: 225, y: 145 }, { x: 385, y: 109 }, { x: 552, y: 73 },
   { x: 402, y: 235 }, { x: 274, y: 278 }, { x: 93, y: 328 }, { x: 561, y: 329 },
@@ -23,7 +23,7 @@ export function NeuralPreview() {
       event.currentTarget.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
       event.currentTarget.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
     }}>
-      <svg viewBox="0 0 620 400" role="img" aria-label="Exemplo de um projeto conectado às notas de ideias, referências, pesquisa e tarefas.">
+      <svg viewBox="0 0 620 400" role="img" aria-label="Conectividade entre ideias, tarefas, contexto e inteligência artificial.">
         {links.map(([from, to], index) => {
           const a = nodes[from];
           const b = nodes[to];

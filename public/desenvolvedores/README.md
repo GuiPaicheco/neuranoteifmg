@@ -1,9 +1,9 @@
 # Fotos dos desenvolvedores
 
-Use fotos quadradas, de preferência em WebP com pelo menos 512 × 512 pixels.
+Use fotos em JPEG, de preferência quadradas e com pelo menos 512 × 512 pixels.
 
-- Arthur Heringe Gonçalves → integrante-1.webp
-- Guilherme Paicheco Ferreira → guilherme.webp, versão otimizada de Paicheco.jpg
-- Guyllian Alexander Mendes Silva → integrante-3.webp
+- Arthur Heringe Gonçalves → `Heringe.jpg`
+- Guilherme Paicheco Ferreira → `Paicheco.jpg`
+- Guyllian Alexander Mendes Silva → `Guyllian.jpg`
 
 Os nomes e e-mails públicos ficam em ../../src/data/desenvolvedores.ts.

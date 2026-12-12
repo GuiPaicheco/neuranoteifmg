@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, GitBranch, ListChecks, Plus, RefreshCw, Search, UserRound, X } from "lucide-react";
+import { ArrowRight, BookOpen, GitBranch, ListChecks, LogOut, Plus, RefreshCw, Search, UserRound, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
 import { FirstAccess, ParticipantPicker } from "@/components/AccountMode";
@@ -13,6 +13,7 @@ import { Logo } from "@/components/Logo";
 import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
 import { NoteEditor } from "@/components/NoteEditor";
 import { NotesList } from "@/components/NotesList";
+import { ProfileAvatar, ProfilePanel } from "@/components/ProfilePanel";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +23,7 @@ import { request } from "@/lib/api";
 import { noteAgents } from "@/lib/noteAgents";
 import { errorText, useStore, type NoteInput } from "@/store/useStore";
 
-type View = "notes" | "tasks" | "graph" | "account";
+type View = "notes" | "tasks" | "graph" | "account" | "profile";
 const navigation = [
   { id: "notes", label: "Notas", icon: BookOpen },
   { id: "tasks", label: "Tarefas", icon: ListChecks },
@@ -263,6 +264,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                 setPalette(false);
                 go(id);
               }}><Icon aria-hidden="true" /> {label}</CommandItem>)}
+              <CommandItem value="Minha conta" onSelect={() => { setPalette(false); go("profile"); }}><UserRound aria-hidden="true" /> Minha conta</CommandItem>
             </CommandGroup>
             <CommandGroup heading="Notas">
               {store.notes.map((note) => <CommandItem key={note.id} value={note.id} keywords={[note.title, note.category, ...note.keywords]} onSelect={() => {
@@ -301,12 +303,18 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
             </button>
           ))}
         </nav>
-        <div className="workspace-profile">
-          <span className="profile-monogram">{accountName.trim().slice(0, 1).toUpperCase()}</span>
-          <span><strong>{accountName}</strong><small>Minha conta</small></span>
+        <div className="workspace-account-actions">
+          <button type="button" className="workspace-profile" onClick={() => go("profile")} aria-label="Minha conta" aria-current={view === "profile" ? "page" : undefined}>
+            <ProfileAvatar name={accountName} avatar={store.user.avatar} />
+            <span><strong>{accountName}</strong><small>Minha conta</small></span>
+          </button>
+          <button type="button" className="workspace-sign-out" onClick={() => void store.logout()}>
+            <LogOut aria-hidden="true" /> Sair
+          </button>
         </div>
       </aside>
       <main ref={workspaceContent} id="conteudo" tabIndex={-1} className="workspace-content">
+        {view === "profile" && <ProfilePanel key={store.user.id} user={store.user} />}
         {view === "account" && <AccountPanel onChangeSpace={(id) => changeSpace(id, "account")}
           invite={invite && <section className="invite-banner" aria-label="Convite para organização">
           <div><strong>Você recebeu um convite</strong><p>Confirme a entrada com a conta que recebeu o convite.</p></div>

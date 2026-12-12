@@ -15,6 +15,7 @@ export type User = {
   organization_name: string | null;
   participants: Participant[];
   account_revision: number;
+  avatar?: string | null;
 };
 export type NoteInput = Pick<Note, "title" | "content" | "category" | "keywords">;
 export type TaskInput = Omit<Task, "id">;

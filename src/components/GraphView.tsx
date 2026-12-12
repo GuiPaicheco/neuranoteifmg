@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, Mail, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Crosshair, GitBranch, LogOut, Mail, Minus, Network, Plus, ScanSearch, SlidersHorizontal, Workflow } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,7 +82,7 @@ function graphBounds(positions: Record<string, Point>, offsets: Offsets = {}) {
 export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   notes: Note[]; agentFilter: ReactNode; onOpen: (id: string) => void; onClose: () => void;
 }) {
-  const { loading, error, refresh, user, orgId } = useStore();
+  const { loading, error, refresh, user, orgId, logout } = useStore();
   const storageKey = "neuranote:map:" + JSON.stringify([user?.id, orgId]);
   const [mode, setMode] = useState<GraphMode>("constellation");
   const [focusId, setFocusId] = useState("");
@@ -447,6 +447,7 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
             </button>
           ))}
         </div>
+        <Button className="graph-sign-out" variant="ghost" onClick={() => void logout()}><LogOut aria-hidden="true" /> Sair</Button>
       </header>
       <div className="graph-tools">
         {agentFilter}

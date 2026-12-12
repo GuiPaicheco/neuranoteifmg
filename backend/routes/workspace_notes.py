@@ -77,6 +77,12 @@ class TaskInput(TaskReplacement):
     due_date: AwareDatetime | None = None
 
 
+class CategoryChange(BaseModel):
+    category: Title
+    source: Title | None = None
+    note_ids: Annotated[list[UUID], Field(min_length=1, max_length=500)] | None = None
+
+
 def notes_in(db, user, org, *, write=False):
     return NoteRepository(db, workspace(db, user.id, org, write=write))
 
@@ -84,6 +90,31 @@ def notes_in(db, user, org, *, write=False):
 @router.get("")
 def list_notes(user: User, db: Db, organization_id: UUID | None = None):
     return notes_in(db, user, organization_id).list()
+
+
+@router.patch("/categories")
+def change_category(data: CategoryChange, user: NoteUser, db: Db, organization_id: UUID | None = None):
+    if (data.source is None) == (data.note_ids is None):
+        raise HTTPException(422, "Informe uma categoria de origem ou selecione as notas.")
+    repo = notes_in(db, user, organization_id, write=True)
+    scope = repo.space
+    if data.source is not None:
+        condition, selection = "category=%s", data.source
+    else:
+        condition, selection = "id=any(%s)", list(dict.fromkeys(data.note_ids))
+    rows = db.execute(
+        f"select id, category from neuranote.notes where {scope.column}=%s and {condition} order by id for update",
+        (scope.id, selection),
+    ).fetchall()
+    if not rows or (data.note_ids is not None and len(rows) != len(selection)):
+        raise HTTPException(404, "Uma ou mais notas já não estão disponíveis neste espaço.")
+    ids = [row["id"] for row in rows if row["category"] != data.category]
+    if ids:
+        db.execute("update neuranote.notes set category=%s where id=any(%s)", (data.category, ids))
+        service = NoteService(repo, user)
+        for note_id in ids:
+            service.history(note_id, "edited", f"Categoria alterada para {data.category}")
+    return {"updated": len(ids)}
 
 
 @router.get("/{note_id}")

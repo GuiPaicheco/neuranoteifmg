@@ -43,4 +43,8 @@ export interface Note {
   updatedAt: string;
 }
 
-export const CATEGORIES = ["Aulas", "Trabalhos", "Provas", "Projetos", "Pesquisa", "Ideias", "Preferências"] as const;
+export const UNCATEGORIZED = "Sem categoria";
+
+export function noteCategories(notes: Note[]) {
+  return [...new Set(notes.map((note) => note.category))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+}

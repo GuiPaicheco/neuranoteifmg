@@ -319,6 +319,16 @@ function useWorkspace() {
     }
   }
 
+  async function changeCategory(category: string, target: { source: string } | { note_ids: string[] }) {
+    const generation = version.current;
+    const result = await request<{ updated: number }>(notePath("/categories", orgId), "PATCH", { category, ...target }, { participantId: participant?.id });
+    if (generation === version.current) {
+      mutationVersion.current++;
+      await reloadNotes(generation);
+    }
+    return result.updated;
+  }
+
   return {
     session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations, participant, chooseParticipant,
     organization, orgId, canWrite, loading, error: notesError || error, lastSave,
@@ -327,7 +337,7 @@ function useWorkspace() {
       setRetry((value) => value + 1);
       void syncNotes.current?.();
     },
-    reloadOrganizations, switchSpace, notes, pendingNotes, selectedId, select, saveNote, mutateNote,
+    reloadOrganizations, switchSpace, notes, pendingNotes, selectedId, select, saveNote, mutateNote, changeCategory,
     logout: async () => {
       const result = await supabase?.auth.signOut({ scope: "local" });
       if (result?.error) toast.error(result.error.message);

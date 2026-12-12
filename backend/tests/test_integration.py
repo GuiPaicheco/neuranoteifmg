@@ -315,6 +315,28 @@ def test_account_modes_preserve_notes_and_record_participants(setup):
     assert other.json()["participants"][0]["id"] != ana_profile["id"]
 
 
+def test_bulk_categories_preserve_notes_and_enforce_workspace(setup):
+    client, _ = setup
+    notes = BASE + "/notes"
+    categories = notes + "/categories"
+    owner = headers("ana")
+    notes_data = {"category": "Categoria livre", "content": "Texto preservado"}
+    first = client.post(notes, json={**notes_data, "title": "Primeira do lote"}, headers=owner).json()
+    second = client.post(notes, json={**notes_data, "title": "Segunda do lote"}, headers=owner).json()
+    foreign = client.post(notes, json={**notes_data, "title": "Nota de outro espaço"}, headers=headers("bia")).json()
+
+    invalid = client.patch(categories, json={"category": "Movidas", "note_ids": [first["id"], foreign["id"]]}, headers=owner)
+    assert invalid.status_code == 404
+    assert client.get(f"{notes}/{first['id']}", headers=owner).json()["category"] == "Categoria livre"
+    renamed = client.patch(categories, json={"source": "Categoria livre", "category": "Renomeada"}, headers=owner)
+    assert renamed.status_code == 200 and renamed.json() == {"updated": 2}
+    removed = client.patch(categories, json={"note_ids": [second["id"]], "category": "Sem categoria"}, headers=owner)
+    assert removed.status_code == 200 and removed.json() == {"updated": 1}
+    after = client.get(f"{notes}/{second['id']}", headers=owner).json()
+    assert after["category"] == "Sem categoria" and after["content"] == "Texto preservado"
+    assert client.get(f"{notes}/{foreign['id']}", headers=headers("bia")).json()["category"] == "Categoria livre"
+
+
 def test_account_profile_and_welcome(setup, db_admin, monkeypatch):
     client, identities = setup
     assert client.get(BASE + "/users/me").status_code == 401

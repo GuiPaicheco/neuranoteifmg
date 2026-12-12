@@ -7,6 +7,7 @@ import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
 import { FirstAccess, ParticipantPicker } from "@/components/AccountMode";
 import { ActivityPanel } from "@/components/ActivityPanel";
+import { CategoryManager } from "@/components/CategoryManager";
 import { GraphView } from "@/components/GraphView";
 import { Logo } from "@/components/Logo";
 import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
@@ -16,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CATEGORIES, type Note } from "@/data/notes";
+import { noteCategories, UNCATEGORIZED, type Note } from "@/data/notes";
 import { request } from "@/lib/api";
 import { noteAgents } from "@/lib/noteAgents";
 import { errorText, useStore, type NoteInput } from "@/store/useStore";
@@ -66,6 +67,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   const [search, setSearch] = useState("");
   const [palette, setPalette] = useState(false);
   const [category, setCategory] = useState("");
+  const [categoryManager, setCategoryManager] = useState<"category" | "notes" | null>(null);
   const [agentId, setAgentId] = useState("");
   const [editing, setEditing] = useState<Note | "new" | null>(null);
   const [draft, setDraft] = useState<{ orgId: string; sessionId: string; input: NoteInput }>();
@@ -218,12 +220,13 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   );
   const selected = notesByAgent.find((note) => note.id === store.selectedId);
   const query = searchable(search.trim());
+  const categories = ["", ...noteCategories(store.notes)];
+  const activeCategory = categories.includes(category) ? category : "";
   const filtered = [...(activeAgent ? [] : store.pendingNotes), ...notesByAgent].filter((note) =>
-    (!category || note.category === category) &&
+    (!activeCategory || note.category === activeCategory) &&
     [note.title, note.content, ...note.keywords].some((value) => searchable(value).includes(query)),
   );
-  const hasFilters = Boolean(query || category || activeAgent);
-  const categories = ["", ...new Set([...CATEGORIES, ...store.notes.map((note) => note.category)])];
+  const hasFilters = Boolean(query || activeCategory || activeAgent);
   const openTasks = store.notes.reduce((count, note) => count + note.tasks.filter((task) => !task.completed).length, 0);
   const connections = store.notes.reduce((count, note) => count + note.connections.length, 0) / 2;
 
@@ -282,6 +285,9 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   return (
     <div className="workspace">
       {commandPalette}
+      {categoryManager && store.canWrite && <CategoryManager key={store.orgId} mode={categoryManager} active={activeCategory}
+        visible={filtered.filter((note) => !note.id.startsWith("pending-"))}
+        onClose={() => setCategoryManager(null)} />}
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
       <aside className="workspace-nav">
         <div className="workspace-brand">
@@ -340,14 +346,18 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
                 </div>
                 {agentFilter}
               </div>
-              <div className="category-scroll">
+              {categories.length > 1 && <div className="category-scroll">
                 <div className="category-track" role="group" aria-label="Filtrar por categoria"
-                  style={{ "--category-index": Math.max(0, categories.indexOf(category)) } as CSSProperties}>
+                  style={{ "--category-index": categories.indexOf(activeCategory) } as CSSProperties}>
                   {categories.map((item) => (
-                    <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item || "Todas"}</button>
+                    <button key={item} title={item || undefined} aria-pressed={activeCategory === item} onClick={() => setCategory(item)}>{item || "Todas"}</button>
                   ))}
                 </div>
-              </div>
+              </div>}
+              {store.canWrite && store.notes.length > 0 && <div className="mb-2 flex flex-wrap gap-2">
+                {categories.some((name) => name && name !== UNCATEGORIZED) && <Button variant="outline" onClick={() => setCategoryManager("category")}>Gerenciar categorias</Button>}
+                {filtered.some((note) => !note.id.startsWith("pending-")) && <Button variant="outline" onClick={() => setCategoryManager("notes")}>Mover notas em lote</Button>}
+              </div>}
               {store.loading ? <div className="notes-loading" role="status"><span className="sr-only">Carregando notas…</span>
                 {[0, 1, 2].map((item) => <div className="skeleton-card" key={item}><i /><i /><i /></div>)}</div> : (
                 filtered.length > 0 ? (

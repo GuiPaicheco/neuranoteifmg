@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CATEGORIES, type Note } from "@/data/notes";
+import { noteCategories, UNCATEGORIZED, type Note } from "@/data/notes";
 import { errorText, useStore, type NoteInput } from "@/store/useStore";
 
 function readInput(form: HTMLFormElement): NoteInput {
@@ -13,7 +13,7 @@ function readInput(form: HTMLFormElement): NoteInput {
   return {
     title: String(data.get("title")),
     content: String(data.get("content")),
-    category: String(data.get("category")),
+    category: String(data.get("category")).trim() || UNCATEGORIZED,
     keywords: [...new Set(keywords)],
   };
 }
@@ -29,7 +29,7 @@ const formatting = [
 export function NoteEditor({ editing, draft, onCreate, onClose }: {
   editing: Note | null; draft: NoteInput | null; onCreate: (draft: NoteInput, onSaved: () => void) => void; onClose: () => void;
 }) {
-  const { saveNote, setEditingPresence, user, orgId } = useStore();
+  const { saveNote, setEditingPresence, user, orgId, notes } = useStore();
   const formRef = useRef<HTMLFormElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<number>();
@@ -50,7 +50,6 @@ export function NoteEditor({ editing, draft, onCreate, onClose }: {
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const categories: readonly string[] = CATEGORIES;
 
   function clearDraft() {
     window.clearTimeout(timer.current);
@@ -125,10 +124,12 @@ export function NoteEditor({ editing, draft, onCreate, onClose }: {
         <div><Label htmlFor="note-title">Título</Label><Input id="note-title" name="title" defaultValue={initial?.title} maxLength={200} required /></div>
         <div className="field-grid">
           <div><Label htmlFor="note-category">Categoria</Label>
-            <select id="note-category" name="category" className="work-select" defaultValue={initial?.category ?? "Ideias"}>
-              {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
-              {editing && !categories.includes(editing.category) && <option>{editing.category}</option>}
-            </select>
+            <Input id="note-category" name="category" list="note-categories" defaultValue={initial?.category === UNCATEGORIZED ? "" : initial?.category}
+              placeholder="Escolha ou digite uma categoria" maxLength={200} />
+            <datalist id="note-categories">
+              {noteCategories(notes).filter((category) => category !== UNCATEGORIZED).map((category) => <option key={category} value={category} />)}
+            </datalist>
+            <small className="text-muted-foreground">Deixe em branco para salvar sem categoria.</small>
           </div>
           <div><Label htmlFor="note-keywords">Palavras-chave</Label>
             <Input id="note-keywords" name="keywords" defaultValue={initial?.keywords.join(", ")} placeholder="Separe por vírgulas" />

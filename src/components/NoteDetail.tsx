@@ -20,11 +20,20 @@ interface Props {
 export type NoteTab = "note" | "tasks" | "files" | "links";
 
 export function NoteDetail({ note, initialTab, onEdit, onClose }: Props) {
-  const { user, organization, canWrite, notes, select, mutateNote, deleteNote, downloadFile, link } = useStore();
+  const { user, organization, canWrite, notes, select, mutateNote, deleteNote, downloadFile, link, lastSave } = useStore();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const savedAt = lastSave?.id === note.id ? lastSave.at : 0;
+  const [recentSave, setRecentSave] = useState(false);
+  useEffect(() => {
+    const remaining = 15_000 - (Date.now() - savedAt);
+    setRecentSave(remaining > 0);
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setRecentSave(false), remaining);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
   const linked = notes.filter((candidate) => note.connections.includes(candidate.id));
   const available = notes.filter((candidate) => candidate.id !== note.id && !note.connections.includes(candidate.id));
   const canDelete = canWrite && (organization?.role === "admin" || note.author === user?.id);
@@ -60,9 +69,9 @@ export function NoteDetail({ note, initialTab, onEdit, onClose }: Props) {
         </div>
       </div>
       <div className="note-detail-heading">
-        <CategoryBadge category={note.category} />
-        <h1 ref={heading} tabIndex={-1}>{note.title}</h1>
-        <p>Atualizada em {formatDeadline(note.updatedAt)}</p>
+        <span className="note-detail-category"><CategoryBadge category={note.category} /></span>
+        <h1 ref={heading} tabIndex={-1} className="note-detail-title">{note.title}</h1>
+        <p>{recentSave ? <span className="save-indicator" role="status">Salvo há instantes</span> : `Atualizada em ${formatDeadline(note.updatedAt)}`}</p>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       <Tabs defaultValue={initialTab} className="note-tabs">

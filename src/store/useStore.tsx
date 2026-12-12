@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ApiError, request } from "@/lib/api";
@@ -43,7 +43,10 @@ function useWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgId, setOrgId] = useState("");
   const [notes, setNotes] = useState<Note[]>([]);
+  const [pendingNotes, setPendingNotes] = useState<Note[]>([]);
   const [selectedId, select] = useState<string | null>(null);
+  const [presence, setPresence] = useState<{ orgId: string; members: Map<string, boolean> }>();
+  const [lastSave, setLastSave] = useState<{ id: string; at: number }>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notesError, setNotesError] = useState("");
@@ -52,6 +55,8 @@ function useWorkspace() {
   const mutationVersion = useRef(0);
   const syncNotes = useRef<(() => Promise<void>) | null>(null);
   const realtimeCleanup = useRef<Promise<unknown>>(Promise.resolve());
+  const syncPresence = useRef<(() => void) | null>(null);
+  const editingPresence = useRef(false);
   const identity = session?.user.id;
   const organization = organizations.find((entry) => entry.id === orgId);
   const canWrite = !orgId || Boolean(organization && organization.role !== "viewer");
@@ -67,6 +72,7 @@ function useWorkspace() {
         setOrganizations([]);
         setOrgId("");
         setNotes([]);
+        setPendingNotes([]);
         select(null);
         setRecovery(false);
         setError("");
@@ -157,41 +163,76 @@ function useWorkspace() {
       if (document.visibilityState === "visible") scheduleRefresh();
     }
 
+    function trackPresence() {
+      if (!orgId || !subscribed || !channel || !isCurrent()) return;
+      const result = document.visibilityState === "visible"
+        ? channel.track({ user_id: identity, editing: editingPresence.current })
+        : channel.untrack();
+      void result.catch(() => undefined);
+    }
+
     syncNotes.current = sync;
     void sync();
     const topic = orgId ? `neuranote:organization:${orgId}` : `neuranote:personal:${identity}`;
     void realtimeCleanup.current.then(() => {
       if (!isCurrent()) return;
       channel = client.channel(topic, { config: { private: true } });
+      if (orgId) channel.on("presence", { event: "sync" }, () => {
+        if (!channel || !isCurrent()) return;
+        const members = new Map<string, boolean>();
+        for (const sessions of Object.values(channel.presenceState<{ user_id: string; editing: boolean }>())) {
+          for (const entry of sessions) {
+            if (typeof entry.user_id !== "string") continue;
+            members.set(entry.user_id, members.get(entry.user_id) === true || entry.editing === true);
+          }
+        }
+        setPresence({ orgId, members });
+      });
       channel.on("broadcast", { event: "notes_changed" }, scheduleRefresh)
         .subscribe((status) => {
           if (!isCurrent()) return;
           subscribed = status === "SUBSCRIBED";
           // Recover changes made while the subscription was being established.
-          if (subscribed) scheduleRefresh();
+          if (subscribed) {
+            scheduleRefresh();
+            trackPresence();
+          } else if (orgId) setPresence(undefined);
         });
     });
     const fallback = window.setInterval(() => {
       if (!subscribed || retrySnapshot) refreshVisible();
     }, 10000);
     document.addEventListener("visibilitychange", refreshVisible);
+    if (orgId) {
+      syncPresence.current = trackPresence;
+      document.addEventListener("visibilitychange", trackPresence);
+    }
     window.addEventListener("online", refreshVisible);
 
     return () => {
       active = false;
       syncNotes.current = null;
+      syncPresence.current = null;
+      setPresence(undefined);
       window.clearTimeout(refreshTimer);
       window.clearInterval(fallback);
       document.removeEventListener("visibilitychange", refreshVisible);
+      document.removeEventListener("visibilitychange", trackPresence);
       window.removeEventListener("online", refreshVisible);
       if (channel) realtimeCleanup.current = client.removeChannel(channel).catch(() => undefined);
     };
   }, [identity, orgId, recovery]);
 
+  const setEditingPresence = useCallback((editing: boolean) => {
+    editingPresence.current = editing;
+    syncPresence.current?.();
+  }, []);
+
   function switchSpace(id: string) {
     if (orgId === id) return;
     version.current++;
     setNotes([]);
+    setPendingNotes([]);
     select(null);
     setLoading(true);
     setOrgId(id);
@@ -206,14 +247,28 @@ function useWorkspace() {
 
   async function saveNote(data: NoteInput, id?: string) {
     const generation = version.current;
-    const result = await request<ApiNote>(notePath(id ? "/" + id : "", orgId), id ? "PUT" : "POST", data);
-    if (generation === version.current) {
-      mutationVersion.current++;
-      setNotes((all) => [mapNote(result), ...all.filter((note) => note.id !== result.id)]);
-      select(result.id);
-      await reloadNotes(generation);
+    const optimisticId = id ? null : "pending-" + crypto.randomUUID();
+    if (optimisticId) {
+      const now = new Date().toISOString();
+      setPendingNotes((all) => [{
+        ...data, id: optimisticId, createdAt: now, updatedAt: now, location: "",
+        connections: [], tasks: [], attachments: [], history: [],
+      }, ...all]);
     }
-    return result.id;
+    try {
+      const result = await request<ApiNote>(notePath(id ? "/" + id : "", orgId), id ? "PUT" : "POST", data);
+      if (generation === version.current) {
+        mutationVersion.current++;
+        setNotes((all) => [mapNote(result), ...all.filter((note) => note.id !== result.id)]);
+        setLastSave({ id: result.id, at: Date.now() });
+        if (id) select(result.id);
+        if (optimisticId) setPendingNotes((all) => all.filter((note) => note.id !== optimisticId));
+        await reloadNotes(generation);
+      }
+      return result.id;
+    } finally {
+      if (optimisticId) setPendingNotes((all) => all.filter((note) => note.id !== optimisticId));
+    }
   }
 
   async function reloadNotes(generation: number) {
@@ -226,18 +281,20 @@ function useWorkspace() {
     if (generation === version.current) {
       mutationVersion.current++;
       setNotes((all) => all.map((note) => note.id === id ? mapNote(result) : note));
+      setLastSave({ id, at: Date.now() });
       await reloadNotes(generation);
     }
   }
 
   return {
     session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations,
-    organization, orgId, canWrite, loading, error: notesError || error,
+    organization, orgId, canWrite, loading, error: notesError || error, lastSave,
+    presence: presence?.orgId === orgId ? presence.members : undefined, setEditingPresence,
     refresh: () => {
       setRetry((value) => value + 1);
       void syncNotes.current?.();
     },
-    reloadOrganizations, switchSpace, notes, selectedId, select, saveNote, mutateNote,
+    reloadOrganizations, switchSpace, notes, pendingNotes, selectedId, select, saveNote, mutateNote,
     logout: async () => {
       const result = await supabase?.auth.signOut({ scope: "local" });
       if (result?.error) toast.error(result.error.message);

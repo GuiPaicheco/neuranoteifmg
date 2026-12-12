@@ -46,7 +46,7 @@ def db_admin():
             as $$insert into realtime.messages (payload, event, topic, private) values ($1, $2, $3, $4)$$;
             alter table realtime.messages enable row level security;
             grant usage on schema realtime to authenticated;
-            grant select on realtime.messages to authenticated;""")
+            grant select, insert on realtime.messages to authenticated;""")
         # Apenas os serviços exclusivos da plataforma são substituídos no teste local.
         for path in sorted(Path("supabase/migrations").glob("*.sql")):
             migration = path.read_text(encoding="utf8")
@@ -119,6 +119,25 @@ def test_note_broadcasts_stay_in_the_authorized_workspace(setup, db_admin):
         """select bool_and(payload='{}' and private and event='notes_changed')
            from realtime.messages where topic in (%s,%s)""", (personal, organization),
     ).fetchone()[0]
+
+    def track_presence(actor, topic):
+        with db_admin.transaction():
+            db_admin.execute("set local role authenticated")
+            db_admin.execute("select set_config('request.jwt.claim.sub', %s, true)", (str(identities[actor].id),))
+            db_admin.execute("select set_config('realtime.topic', %s, true)", (topic,))
+            db_admin.execute(
+                "insert into realtime.messages (payload, topic, extension, private) values ('{}', %s, 'presence', true)",
+                (topic,),
+            )
+
+    before_presence = visible_count("bia", organization)
+    track_presence("bia", organization)
+    assert visible_count("bia", organization) == before_presence + 1
+    assert visible_count("caio", organization) == 0
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        track_presence("caio", organization)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        track_presence("ana", personal)
 
 
 def test_personal_agent_memory_and_permissions(setup, db_admin):
@@ -238,7 +257,14 @@ def test_agent_prompt_modes_and_identity(setup, mode, can_view, can_edit, can_cr
         assert set(created.json()) == {"note_id"}
         assert set(created_task.json()) == {"note_id", "task_id"}
 
-    assert client.delete(f"{connections}/{connection['id']}", headers=human).status_code == 204
+    connection_url = f"{connections}/{connection['id']}"
+    assert client.patch(connection_url, json={"access_mode": "view"}, headers=headers("bia")).status_code == 404
+    assert client.patch(connection_url, json={"access_mode": "view"}, headers=agent).status_code == 401
+    updated = client.patch(connection_url, json={"access_mode": "view"}, headers=human)
+    assert updated.status_code == 200 and updated.json()["access_mode"] == "view"
+    assert client.get(note_url, headers=agent).status_code == 200
+    assert client.put(note_url, json=payload, headers=agent).status_code == 403
+    assert client.delete(connection_url, headers=human).status_code == 204
     assert client.put(agent_api + "/identity", json={"name": "Revogada"}, headers=agent).status_code == 401
     if can_create:
         created_id = created.json().get("note_id", created.json().get("id"))

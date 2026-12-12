@@ -13,7 +13,7 @@ const allRoles = ["viewer", "developer", "manager"] as const;
 type Member = { id: string; name: string; role: Role };
 
 export function OrganizationPanel() {
-  const { organization, reloadOrganizations, switchSpace, user } = useStore();
+  const { organization, reloadOrganizations, switchSpace, user, presence } = useStore();
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,7 +79,7 @@ export function OrganizationPanel() {
   }
 
   return (
-    <section className="work-panel">
+    <section className="work-panel settings-page">
       <div className="page-heading">
         <h1>{organization?.name ?? "Organizações"}</h1>
         <p>{organization ? "Seu papel nesta organização: " + roleLabels[organization.role] : "Crie um espaço compartilhado para sua equipe."}</p>
@@ -117,13 +117,26 @@ export function OrganizationPanel() {
           )}
           <section className="detail-section">
             <h2>Membros</h2>
-            {loading ? <p role="status">Carregando membros…</p> : (
+            {presence && <ul className="organization-presence" aria-label="Membros presentes neste espaço">
+              {members.filter((member) => presence.has(member.id)).map((member) => (
+                <li key={member.id} data-editing={presence.get(member.id) || undefined}>
+                  <span aria-hidden="true">{member.name.trim().slice(0, 1).toUpperCase()}</span>
+                  {member.name} · {presence.get(member.id) ? "Editando" : "Visualizando"}
+                </li>
+              ))}
+            </ul>}
+            {loading ? <div className="member-skeleton" role="status"><span className="sr-only">Carregando membros…</span>
+              {[0, 1, 2].map((item) => <div className="skeleton-card" key={item}><i /><i /><i /></div>)}
+            </div> : (
               <ul className="member-list">
                 {members.map((member) => {
                   const editable = member.id !== user?.id && roles.some((role) => role === member.role);
                   return (
                     <li key={member.id}>
-                      <div><strong>{member.name}</strong><span>{roleLabels[member.role]}</span></div>
+                      <div className="member-identity">
+                        <span className="profile-monogram" aria-hidden="true">{member.name.trim().slice(0, 1).toUpperCase()}</span>
+                        <div><strong>{member.name}</strong><span>{roleLabels[member.role]}</span></div>
+                      </div>
                       {editable && <div className="flex flex-wrap gap-2">
                         <select aria-label={"Papel de " + member.name} className="work-select" value={member.role}
                           disabled={busy} onChange={(event) => changeMember(member, "PATCH", event.target.value as Role)}>

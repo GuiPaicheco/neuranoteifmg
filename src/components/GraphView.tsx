@@ -25,6 +25,9 @@ type Drag = {
   camera: Camera;
   offsets: Offsets;
   moved: boolean;
+  last: Point;
+  lastAt: number;
+  velocity: Point;
 };
 
 const origin = { x: 0, y: 0 };
@@ -89,6 +92,10 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   const [size, setSize] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [snapshot, setSnapshot] = useState(0);
+  const [hovered, setHovered] = useState("");
+  const [morph, setMorph] = useState<{ from: Record<string, Point>; curve: number; progress: number } | null>(null);
+  const morphFrame = useRef<number>();
   const [measure] = useState(() => {
     const context = document.createElement("canvas").getContext("2d");
     if (context) context.font = '500 13px Inter, sans-serif';
@@ -103,6 +110,9 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   const offsets = layouts[layoutKey];
   const layout = useMemo(() => graphLayout(notes, mode, organization), [notes, mode, organization]);
   const focused = notes.find((note) => note.id === focusId) ?? notes.find((note) => note.id === layout.center);
+  const highlighted = hovered || focusId;
+  const related = layout.neighbors.get(highlighted);
+  const isDimmed = (id: string) => Boolean(related && id !== highlighted && !related.has(id));
   const neighbors = layout.neighbors.get(focused?.id ?? "");
   const bounds = useMemo(() => graphBounds(layout.positions), [layout.positions]);
   const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
@@ -114,10 +124,15 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   const screen = Object.fromEntries(notes.map(({ id }) => {
     const { x, y } = layout.positions[id];
     const delta = offsets[id] ?? origin;
-    return [id, {
+    const target = {
       x: size.x / 2 + camera.pan.x + (x + delta.x - center.x) * scale,
       y: size.y / 2 + camera.pan.y + (y + delta.y - center.y) * scale,
-    }];
+    };
+    const source = morph?.from[id];
+    return [id, source && morph ? {
+      x: source.x + (target.x - source.x) * morph.progress,
+      y: source.y + (target.y - source.y) * morph.progress,
+    } : target];
   }));
   const labels = placeGraphLabels(notes.map((note) => ({
     id: note.id, title: note.title, point: screen[note.id],
@@ -126,6 +141,33 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   })), size, mode, camera.zoom, measure);
   const selectedLabel = focused && labels[focused.id];
   const selectedPoint = focused && screen[focused.id];
+  const targetCurve = Number(mode === "tree");
+  const curve = morph ? morph.curve + (targetCurve - morph.curve) * morph.progress : targetCurve;
+
+  useEffect(() => () => cancelAnimationFrame(morphFrame.current ?? 0), []);
+
+  function animateLayout(duration = 260, settling = false) {
+    cancelAnimationFrame(morphFrame.current ?? 0);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setMorph(null);
+      return;
+    }
+    const start = performance.now();
+    setMorph({ from: screen, curve, progress: 0 });
+    function frame(now: number) {
+      const elapsed = Math.min(1, (now - start) / duration);
+      if (elapsed === 1) {
+        setMorph(null);
+        return;
+      }
+      const progress = settling
+        ? 1 - Math.exp(-6 * elapsed) * Math.cos(elapsed * 7)
+        : 1 - (1 - elapsed) ** 3;
+      setMorph({ from: screen, curve, progress });
+      morphFrame.current = requestAnimationFrame(frame);
+    }
+    morphFrame.current = requestAnimationFrame(frame);
+  }
 
   useEffect(() => {
     const viewport = stage.current;
@@ -166,6 +208,10 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (morph) {
+      cancelAnimationFrame(morphFrame.current ?? 0);
+      setMorph(null);
+    }
     if (event.pointerType === "touch") {
       touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -200,6 +246,9 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
     activeDrag.current = {
       pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
+      last: { x: event.clientX, y: event.clientY },
+      lastAt: event.timeStamp,
+      velocity: origin,
       nodes: node ? (branch && !event.altKey ? branchIds(node, layout.children) : [node]) : [],
       node, camera, offsets, moved: false,
     };
@@ -231,6 +280,13 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
     const drag = activeDrag.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
     const movement = { x: event.clientX - drag.start.x, y: event.clientY - drag.start.y };
+    const dt = Math.max(8, event.timeStamp - drag.lastAt);
+    drag.velocity = {
+      x: (event.clientX - drag.last.x) / dt,
+      y: (event.clientY - drag.last.y) / dt,
+    };
+    drag.last = { x: event.clientX, y: event.clientY };
+    drag.lastAt = event.timeStamp;
     if (!drag.moved) {
       if (Math.hypot(movement.x, movement.y) < 5) return;
       drag.moved = true;
@@ -255,6 +311,31 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
       setFocusId(drag.node);
       if (drag.moved) {
         const movement = { x: event.clientX - drag.start.x, y: event.clientY - drag.start.y };
+        if (mode === "constellation" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (event.timeStamp - drag.lastAt < 90) {
+            movement.x += Math.max(-18, Math.min(18, drag.velocity.x * 18));
+            movement.y += Math.max(-18, Math.min(18, drag.velocity.y * 18));
+          }
+          const from = layout.positions[drag.node];
+          const offset = drag.offsets[drag.node] ?? origin;
+          const dropped = { x: from.x + offset.x + movement.x / scale, y: from.y + offset.y + movement.y / scale };
+          let nearest = 95;
+          let attraction = origin;
+          for (const id of layout.neighbors.get(drag.node) ?? []) {
+            if (drag.nodes.includes(id)) continue;
+            const position = layout.positions[id];
+            const shift = offsets[id] ?? origin;
+            const dx = (position.x + shift.x - dropped.x) * scale;
+            const dy = (position.y + shift.y - dropped.y) * scale;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 28 || distance >= nearest) continue;
+            nearest = distance;
+            attraction = { x: dx * .13, y: dy * .13 };
+          }
+          movement.x += attraction.x;
+          movement.y += attraction.y;
+          if (attraction !== origin || event.timeStamp - drag.lastAt < 90) animateLayout(235, true);
+        }
         const next = { ...layouts, [layoutKey]: moveNodes(drag.offsets, drag.nodes, movement) };
         setLayouts(next);
         save(next);
@@ -335,10 +416,11 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
     setExporting(true);
     try {
       const image = await renderGraphPng(notes, layout, offsets, graphBounds(layout.positions, offsets), mode);
+      setSnapshot((count) => count + 1);
       const form = new FormData();
       form.append("image", image, "neuranote-grafo.png");
       await request<void>("/graph/email", "POST", form);
-      toast.success("Grafo enviado para o e-mail da sua conta.");
+      toast.success("Grafo enviado para o e-mail da sua conta.", { description: <SnapshotPreview image={image} /> });
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Não foi possível enviar o grafo. Tente novamente.");
     } finally {
@@ -355,7 +437,12 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
         <h1>Grafo de conhecimento</h1>
         <div className="graph-modes" role="group" aria-label="Visualização">
           {modes.map(({ id, label, icon: Icon }) => (
-            <button key={id} aria-pressed={mode === id} onClick={() => { setMode(id); setCamera(initialCamera); }}>
+            <button key={id} aria-pressed={mode === id} onClick={() => {
+              if (mode === id) return;
+              animateLayout();
+              setMode(id);
+              setCamera(initialCamera);
+            }}>
               <Icon aria-hidden="true" />{label}
             </button>
           ))}
@@ -395,11 +482,16 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
         tabIndex={0} role="region" aria-label="Mapa de conexões" aria-describedby="graph-help"
         onPointerDown={startDrag} onPointerMove={dragTo} onPointerUp={finishDrag} onPointerCancel={finishDrag}
         onLostPointerCapture={finishDrag} onKeyDown={handleKeys}>
+        {snapshot > 0 && <span key={snapshot} className="graph-snapshot" aria-hidden="true" />}
         <svg aria-hidden="true">
           {layout.edges.map(({ from, to, branch: treeEdge }) => {
-            const path = graphEdgePath(screen[from], screen[to], mode);
-            return <path key={from + "/" + to} d={path} data-active={from === focused?.id || to === focused?.id || undefined}
-              data-cross={mode === "tree" && !treeEdge || undefined} />;
+            const path = graphEdgePath(screen[from], screen[to], mode, curve);
+            const active = from === highlighted || to === highlighted;
+            return <g key={from + "/" + to}>
+              <path d={path} data-active={active || undefined} data-dimmed={isDimmed(from) || isDimmed(to) || undefined}
+                data-cross={mode === "tree" && !treeEdge || undefined} />
+              {active && !morph && !isDragging && <path d={path} pathLength={100} className="graph-edge-signal" />}
+            </g>;
           })}
           {selectedLabel && selectedPoint && (
             <line className="graph-label-connector" x1={selectedPoint.x} y1={selectedPoint.y}
@@ -413,7 +505,10 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
           const visible = position.x >= 0 && position.x <= size.x && position.y >= 0 && position.y <= size.y;
           return <button key={note.id} className="graph-node" data-node={note.id} data-category={note.category}
             data-hub={layout.parents.get(note.id) === null || undefined} aria-pressed={active}
+            data-dimmed={isDimmed(note.id) || undefined} data-highlighted={note.id === highlighted || undefined}
             aria-label={"Selecionar " + note.title} title={note.title} tabIndex={visible ? 0 : -1}
+            onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(note.id); }}
+            onPointerLeave={() => setHovered((current) => current === note.id ? "" : current)}
             style={{ left: position.x, top: position.y }}
             onClick={(event) => { if (event.detail === 0) setFocusId(note.id); }}>
             <span className="graph-dot" aria-hidden="true" />
@@ -422,6 +517,7 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
         {notes.map((note) => {
           const box = labels[note.id];
           return box && <span key={note.id} className="graph-label" data-active={note.id === focused?.id || undefined}
+            data-dimmed={isDimmed(note.id) || undefined}
             style={{ left: box.x, top: box.y, width: box.width, height: box.height }} aria-hidden="true">{note.title}</span>;
         })}
         {!notes.length && <div className="graph-empty">
@@ -455,4 +551,14 @@ export function GraphView({ notes, agentFilter, onOpen, onClose }: {
       </footer>
     </main>
   );
+}
+
+function SnapshotPreview({ image }: { image: Blob }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const source = URL.createObjectURL(image);
+    setUrl(source);
+    return () => URL.revokeObjectURL(source);
+  }, [image]);
+  return url ? <img className="graph-toast-preview" src={url} alt="Prévia do grafo enviado" /> : null;
 }

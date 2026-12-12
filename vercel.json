@@ -3,6 +3,7 @@
   "rewrites": [
     { "source": "/equipe", "destination": "/" },
     { "source": "/entrar", "destination": "/" },
-    { "source": "/auth/callback", "destination": "/" }
+    { "source": "/auth/callback", "destination": "/" },
+    { "source": "/((?!assets/|prints/|desenvolvedores/|.*\\.).*)", "destination": "/" }
   ]
 }

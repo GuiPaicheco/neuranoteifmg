@@ -13,6 +13,7 @@ export function TasksPanel({ note }: { note: Note }) {
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState<{ id: string; completed: boolean } | null>(null);
   const current = editing && editing !== "new" ? editing : null;
 
   async function act(action: () => Promise<void>) {
@@ -69,15 +70,20 @@ export function TasksPanel({ note }: { note: Note }) {
       )}
       {note.tasks.length === 0 ? <p className="text-muted-foreground">Nenhuma tarefa cadastrada.</p> : (
         <ul className="task-list">
-          {note.tasks.map((task) => (
+          {note.tasks.map((task) => {
+            const completed = pending?.id === task.id ? pending.completed : task.completed;
+            return (
             <li key={task.id}>
               <label className="task-label">
-                <input type="checkbox" checked={task.completed} disabled={busy || !canWrite}
+                <input type="checkbox" checked={completed} disabled={busy || !canWrite}
                   onChange={(event) => {
                     const completed = event.target.checked;
-                    void act(() => mutateNote(note.id, "/tasks/" + task.id, "PUT", { ...task, completed }));
+                    setPending({ id: task.id, completed });
+                    void act(() => mutateNote(note.id, "/tasks/" + task.id, "PUT", { ...task, completed }))
+                      .finally(() => setPending(null));
                   }} />
-                <span><strong className={task.completed ? "line-through" : ""}>{task.description}</strong>
+                <span className="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7" /></svg></span>
+                <span><strong className="task-description" data-completed={completed}>{task.description}</strong>
                   <small>{priorities[task.priority]}{task.due_date && " · " + formatDeadline(task.due_date) + " (Brasília)"}</small>
                 </span>
               </label>
@@ -94,7 +100,8 @@ export function TasksPanel({ note }: { note: Note }) {
                 }}>Excluir</Button>
               </div>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </section>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PublicHeader } from "@/components/PublicHeader";
+import { NeuralPreview } from "@/components/NeuralPreview";
 import { callbackUrl, supabase } from "@/lib/supabase";
 import { errorText, useStore } from "@/store/useStore";
 
@@ -16,6 +17,8 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [errorAttempt, setErrorAttempt] = useState(0);
   const [error, setError] = useState(() => {
     const url = new URL(window.location.href);
     if (url.pathname !== "/auth/callback") return "";
@@ -27,11 +30,17 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
   const title = recovery ? "Defina uma nova senha" : {
     login: "Entrar", register: "Criar conta", forgot: "Recuperar senha",
   }[mode];
+  const passwordChecks = [
+    { label: "8 caracteres ou mais", passed: password.length >= 8 },
+    { label: "Letras e números", passed: /\p{L}/u.test(password) && /\d/.test(password) },
+    { label: "Caractere especial", passed: /[^\p{L}\p{N}\s]/u.test(password) },
+  ];
 
   function changeMode(next: Mode) {
     setInfo("");
     setError("");
     setShowPassword(false);
+    setPassword("");
     setMode(next);
   }
 
@@ -41,6 +50,11 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") ?? "").trim();
     const password = String(form.get("password") ?? "");
+    if (recovery && password !== form.get("confirm-password")) {
+      setError("As senhas precisam ser iguais.");
+      setErrorAttempt((count) => count + 1);
+      return;
+    }
     setBusy(true);
     setError("");
     setInfo("");
@@ -64,7 +78,9 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
         if (result.error) throw result.error;
       }
     } catch (reason) {
-      setError(errorText(reason));
+      const message = errorText(reason);
+      setError(message === "Invalid login credentials" ? "E-mail ou senha inválidos." : message);
+      setErrorAttempt((count) => count + 1);
     } finally {
       setBusy(false);
     }
@@ -96,11 +112,7 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
               <Link to="/entrar">Acessar meu espaço <ArrowRight aria-hidden="true" /></Link>
             </Button>
           </div>
-          <figure className="access-graph-preview">
-            <img src="/prints/graph_screen.png" width="1920" height="991" fetchPriority="high"
-              alt="Grafo do NeuraNote com notas conectadas e detalhes da nota selecionada." />
-            <figcaption>Cada ponto é uma nota. Cada linha conecta duas ideias.</figcaption>
-          </figure>
+          <NeuralPreview />
         </main>
       </div>
     );
@@ -131,7 +143,8 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
                     <div>
                       <Label htmlFor="password">Senha</Label>
                       <div className="password-field">
-                        <Input id="password" name="password" type={showPassword ? "text" : "password"}
+                        <Input id="password" name="password" type={showPassword ? "text" : "password"} value={password}
+                          onChange={(event) => setPassword(event.currentTarget.value)}
                           autoComplete={mode === "login" && !recovery ? "current-password" : "new-password"}
                           minLength={mode === "login" && !recovery ? undefined : 8} required />
                         <button type="button" aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
@@ -139,10 +152,22 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
                           {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                         </button>
                       </div>
-                      {(recovery || mode === "register") && <small>Use pelo menos 8 caracteres.</small>}
+                      {(recovery || mode === "register") && <>
+                        <div className="password-meter" role="meter" aria-label="Composição da senha" aria-valuemin={0} aria-valuemax={3}
+                          aria-valuenow={passwordChecks.filter(({ passed }) => passed).length}>
+                          {passwordChecks.map(({ label }, index) => <i key={label} data-filled={index < passwordChecks.filter(({ passed }) => passed).length} />)}
+                        </div>
+                        <div className="password-checks">
+                          {passwordChecks.map(({ label, passed }) => <small key={label} data-passed={passed}>{passed ? "✓" : "○"} {label}</small>)}
+                        </div>
+                      </>}
                     </div>
                   )}
-                  {error && <p className="form-error" role="alert">{error}</p>}
+                  {recovery && <div>
+                    <Label htmlFor="confirm-password">Confirmar nova senha</Label>
+                    <Input id="confirm-password" name="confirm-password" type={showPassword ? "text" : "password"} autoComplete="new-password" required />
+                  </div>}
+                  {error && <p key={errorAttempt} className="form-error access-error" role="alert">{error}</p>}
                   {info && <p className="form-info" role="status">{info}</p>}
                   <Button className="w-full" type="submit" disabled={busy || !supabase}>
                     {busy ? "Aguarde…" : recovery ? "Salvar senha" : mode === "forgot" ? "Enviar link" : title}

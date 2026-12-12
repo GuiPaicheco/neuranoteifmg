@@ -2,11 +2,10 @@ import type { Note } from "@/data/notes";
 import { placeGraphLabels } from "./graphLabels";
 import type { graphLayout, GraphMode, Point } from "./graphLayout";
 
-export function graphEdgePath(a: Point, b: Point, mode: GraphMode) {
+export function graphEdgePath(a: Point, b: Point, mode: GraphMode, curve = Number(mode === "tree")) {
   const bend = (a.x + b.x) / 2;
-  return mode === "tree"
-    ? `M${a.x},${a.y} C${bend},${a.y} ${bend},${b.y} ${b.x},${b.y}`
-    : `M${a.x},${a.y} L${b.x},${b.y}`;
+  const blend = (start: number, end: number) => start + (end - start) * curve;
+  return `M${a.x},${a.y} C${blend((2 * a.x + b.x) / 3, bend)},${blend((2 * a.y + b.y) / 3, a.y)} ${blend((a.x + 2 * b.x) / 3, bend)},${blend((a.y + 2 * b.y) / 3, b.y)} ${b.x},${b.y}`;
 }
 
 export function renderGraphPng(

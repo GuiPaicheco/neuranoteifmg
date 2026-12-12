@@ -124,6 +124,20 @@ def create_connection(data: ConnectionInput | LegacyConnectionInput, user: User,
     return {**connection, "token": token}
 
 
+@router.patch("/connections/{connection_id}", response_model=Connection)
+def update_connection_access(connection_id: UUID, data: ConnectionInput, user: User, db: Db):
+    connection = db.execute(
+        f"""update neuranote.agent_connections
+            set access_mode=%s, write_notes=false, write_tasks=false
+            where id=%s and owner_id=%s and expires_at > now()
+            returning {CONNECTION_FIELDS}""",
+        (data.access_mode, connection_id, user.id),
+    ).fetchone()
+    if not connection:
+        raise HTTPException(404, "Conexão ativa não encontrada")
+    return connection
+
+
 @router.delete("/connections/{connection_id}", status_code=204)
 def revoke_connection(connection_id: UUID, user: User, db: Db):
     removed = db.execute(

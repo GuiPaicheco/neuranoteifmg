@@ -22,6 +22,9 @@ export function AgentConnections() {
   const [prompt, setPrompt] = useState<{ id: string; value: string } | null>(null);
   const [copyMessage, setCopyMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  const [changingAccess, setChangingAccess] = useState(false);
   const [error, setError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const access = agentAccessOptions[accessIndex];
@@ -37,6 +40,7 @@ export function AgentConnections() {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
+    setCreating(true);
     setError("");
     setCopyMessage("");
     try {
@@ -51,6 +55,7 @@ export function AgentConnections() {
     } catch (reason) {
       setError(errorText(reason));
     } finally {
+      setCreating(false);
       setBusy(false);
     }
   }
@@ -66,15 +71,40 @@ export function AgentConnections() {
   }
 
   async function revoke(id: string) {
+    const previous = connections;
+    setRevoking(id);
+    setConnections((items) => (items ?? []).filter((connection) => connection.id !== id));
     setBusy(true);
     setError("");
     try {
       await request("/agents/connections/" + id, "DELETE");
-      setConnections((items) => (items ?? []).filter((connection) => connection.id !== id));
       setPrompt((shown) => shown?.id === id ? null : shown);
     } catch (reason) {
+      setConnections(previous);
       setError(errorText(reason));
     } finally {
+      setRevoking(null);
+      setBusy(false);
+    }
+  }
+
+  async function changeAccess(connection: Connection, accessMode: AgentAccessMode) {
+    const update = (next: Connection) => setConnections((items) =>
+      items?.map((item) => item.id === next.id ? next : item) ?? null);
+    setBusy(true);
+    setChangingAccess(true);
+    setError("");
+    update({ ...connection, access_mode: accessMode });
+    try {
+      const saved = await request<Connection>(`/agents/connections/${connection.id}`, "PATCH", { access_mode: accessMode });
+      update(saved);
+      setPrompt((shown) => shown?.id === connection.id ? null : shown);
+      setCopyMessage("Permissão atualizada.");
+    } catch (reason) {
+      update(connection);
+      setError(errorText(reason));
+    } finally {
+      setChangingAccess(false);
       setBusy(false);
     }
   }
@@ -88,19 +118,13 @@ export function AgentConnections() {
       {connections && (
         <form className="space-y-4" onSubmit={create}>
           <div>
-            <Label htmlFor="agent-access">Controle da IA</Label>
-            <input id="agent-access" className="mt-3 block w-full accent-primary" type="range"
-              min={0} max={3} step={1} value={accessIndex} aria-valuetext={access.label}
-              aria-describedby="agent-access-description" disabled={busy}
-              onChange={(event) => setAccessIndex(event.currentTarget.valueAsNumber)} />
-            <div className="mt-1 grid grid-cols-4 gap-1 text-xs text-muted-foreground" aria-hidden="true">
-              {agentAccessOptions.map((option, index) => (
-                <span key={option.mode} className={
-                  "[overflow-wrap:anywhere] text-center first:text-left last:text-right" +
-                  (index === accessIndex ? " font-semibold text-foreground" : "")
-                }>{option.label}</span>
-              ))}
-            </div>
+            <fieldset className="agent-access-options" disabled={busy} aria-describedby="agent-access-description">
+              <legend>Controle da IA</legend>
+              {agentAccessOptions.map((option, index) => <label key={option.mode}>
+                <input type="radio" name="access-mode" checked={index === accessIndex} onChange={() => setAccessIndex(index)} />
+                <span>{option.label}</span>
+              </label>)}
+            </fieldset>
             <p id="agent-access-description" className="mt-2 text-sm text-muted-foreground">{access.description}</p>
           </div>
           <Button disabled={busy}>Gerar Prompt</Button>
@@ -132,12 +156,24 @@ export function AgentConnections() {
                 </p>
                 <p className="text-sm text-muted-foreground">Validade até {formatDeadline(connection.expires_at)}</p>
               </div>
-              <Button type="button" variant="outline" onClick={() => void revoke(connection.id)} disabled={busy}
-                aria-label={"Revogar conexão " + connection.name}>Revogar</Button>
+              <div className="agent-connection-actions">
+                <select className="work-select" aria-label={"Permissão de " + connection.name} value={connection.access_mode ?? ""}
+                  disabled={busy || Date.parse(connection.expires_at) <= Date.now()}
+                  onChange={(event) => void changeAccess(connection, event.currentTarget.value as AgentAccessMode)}>
+                  {connection.access_mode === null && <option value="" disabled>Permissão anterior</option>}
+                  {agentAccessOptions.map((option) => <option key={option.mode} value={option.mode}>{option.label}</option>)}
+                </select>
+                <Button type="button" variant="outline" onClick={() => void revoke(connection.id)} disabled={busy}
+                  aria-label={"Revogar conexão " + connection.name}>Revogar</Button>
+              </div>
             </li>
           ))}
         </ul>
       )}
+      {creating && <p className="save-indicator" role="status">Gerando conexão com acesso {access.label.toLocaleLowerCase("pt-BR")}…</p>}
+      {revoking && <p className="save-indicator" role="status">Revogando conexão…</p>}
+      {changingAccess && <p className="save-indicator" role="status">Atualizando permissão…</p>}
+      {!prompt && copyMessage && <p role="status" className="text-sm">{copyMessage}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!connections && (error ? <Button variant="outline" onClick={() => {
         setError("");

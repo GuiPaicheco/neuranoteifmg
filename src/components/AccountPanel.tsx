@@ -44,7 +44,7 @@ export function AccountPanel() {
   }
 
   return (
-    <section className="work-panel">
+    <section className="work-panel settings-page">
       <div className="page-heading"><h1>Minha conta</h1><p>Gerencie seu perfil e sua sessão.</p></div>
       <div className="account-identity">
         <span className="profile-monogram" aria-hidden="true">{user.name.trim().slice(0, 1).toUpperCase()}</span>

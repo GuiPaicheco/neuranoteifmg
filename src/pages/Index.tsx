@@ -8,6 +8,7 @@ import { AccountPanel } from "@/components/AccountPanel";
 import { FirstAccess, ParticipantPicker } from "@/components/AccountMode";
 import { ActivityPanel } from "@/components/ActivityPanel";
 import { GraphView } from "@/components/GraphView";
+import { Logo } from "@/components/Logo";
 import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
 import { NoteEditor } from "@/components/NoteEditor";
 import { NotesList } from "@/components/NotesList";
@@ -284,7 +285,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
       <aside className="workspace-nav">
         <div className="workspace-brand">
-          <img src="/LogoSimplificada.png" alt="" width={34} height={34} />
+          <Logo variant="symbol" />
           <span>NeuraNote</span>
         </div>
         <nav aria-label="Navegação principal">

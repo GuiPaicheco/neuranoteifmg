@@ -41,7 +41,11 @@ body { background: hsl(var(--background)); }
 .access-brand, .access-intro, .access-auth-layout, .team-content { width: min(calc(100% - 2 * var(--page-gutter)), var(--page-width)); margin-inline: auto; }
 .access-brand { display: flex; align-items: center; justify-content: space-between; min-height: 5rem; gap: .75rem; }
 .brand-lockup, .workspace-brand { display: flex; align-items: center; gap: .65rem; font: 700 1.3rem/1 "Space Grotesk", sans-serif; }
-.access-brand img, .workspace-brand img { border-radius: .6rem; object-fit: contain; }
+.brand-image { position: relative; display: block; overflow: hidden; flex: none; }
+.brand-image img { position: absolute; width: var(--brand-scale); height: auto; max-width: none; inset: 50% auto auto 50%; transform: translate(-50%, -50%); }
+.brand-wordmark { --brand-scale: 148%; width: clamp(7.75rem, 36vw, 11.25rem); aspect-ratio: 4; }
+.brand-symbol { --brand-scale: 169%; width: 2.25rem; aspect-ratio: 1; border-radius: .5rem; }
+.brand-wordmark img { mix-blend-mode: lighten; }
 .access-brand nav { display: flex; align-items: center; gap: clamp(.5rem, 2.65vw, 1.75rem); }
 .access-brand nav a, .team-footer a, .public-back { display: inline-flex; gap: .45rem; align-items: center; min-height: 44px; color: #c2cfe8; font-size: .875rem; }
 .access-brand nav a:hover, .access-brand nav a[aria-current], .team-footer a:hover, .public-back:hover, .access-links button:hover { color: #a4d1ff; }

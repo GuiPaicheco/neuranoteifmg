@@ -425,10 +425,11 @@ body { background: hsl(var(--background)); }
 }
 .team-grid > li { border: 1px solid hsl(var(--border)); border-radius: .9rem; padding: 1.6rem 1rem 1rem; }
 .team-grid > li:hover, .note-card:hover { border-color: #8768b1; }
-.team-photo { width: clamp(4.5rem, 10vw, 6.5rem); border-radius: 50%; color: #ded1ff; font: 700 1.45rem "Space Grotesk", sans-serif; }
+.team-photo { width: clamp(8rem, 14vw, 10rem); max-width: 100%; border-radius: 50%; color: #ded1ff; font: 700 2.25rem "Space Grotesk", sans-serif; }
 .team-portrait figcaption { padding-block: 1rem 0; }
 .team-socials { display: flex; justify-content: center; gap: .35rem; margin-top: .3rem; }
-.team-socials a { width: 44px; border-radius: .55rem; color: hsl(var(--muted-foreground)); }
+.team-socials a { width: 52px; min-height: 52px; border-radius: .55rem; color: hsl(var(--muted-foreground)); }
+.team-socials a svg { width: 1.5rem; height: 1.5rem; flex-basis: 1.5rem; }
 .team-socials a:hover { background: hsl(var(--muted)); color: var(--synapse); }
 .team-footer { margin-top: auto; }
 .stagger-list > li { animation: stagger-enter 170ms ease-out both; }

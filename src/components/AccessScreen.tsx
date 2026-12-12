@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,19 +91,16 @@ export function AccessScreen({ showForm }: { showForm: boolean }) {
         <main className="access-intro">
           <div className="access-intro-content">
             <h1>Memória para você <span>e sua IA.</span></h1>
-            <p>Organize notas e tarefas. Conecte sua IA pessoal para registrar preferências, retomar projetos e acompanhar prazos com o seu contexto.</p>
+            <p>Conecte suas notas em um grafo e dê à sua IA pessoal o contexto para retomar projetos, lembrar preferências e acompanhar prazos.</p>
             <Button asChild className="access-cta">
               <Link to="/entrar">Acessar meu espaço <ArrowRight aria-hidden="true" /></Link>
             </Button>
-            <details className="access-guide">
-              <summary>Da nota ao grafo <ChevronDown aria-hidden="true" /></summary>
-              <ol>
-                <li><strong>Crie uma nota.</strong> Registre uma ideia, referência ou decisão.</li>
-                <li><strong>Conecte suas ideias.</strong> Use <code>[[Título da nota]]</code> para ligar uma nota a outra.</li>
-                <li><strong>Explore e compartilhe.</strong> Abra o grafo para ver as conexões e enviar a imagem ao seu e-mail.</li>
-              </ol>
-            </details>
           </div>
+          <figure className="access-graph-preview">
+            <img src="/prints/graph_screen.png" width="1920" height="991" fetchPriority="high"
+              alt="Grafo do NeuraNote com notas conectadas e detalhes da nota selecionada." />
+            <figcaption>Cada ponto é uma nota. Cada linha conecta duas ideias.</figcaption>
+          </figure>
         </main>
       </div>
     );

@@ -55,21 +55,22 @@ body { background: hsl(var(--background)); }
     linear-gradient(0deg, #030714bd 1%, transparent 32%, transparent 86%, #0307149b),
     url("/neuranote-rede.webp") center right / cover no-repeat;
 }
-.access-intro { display: flex; align-items: safe center; overflow-y: auto; padding-block: clamp(3rem, 9vh, 7rem); }
-.access-intro-content { padding-bottom: min(5vh, 3rem); }
-.access-intro h1 { font: 700 clamp(2.8rem, 7.05vw, 6rem)/.99 "Space Grotesk", sans-serif; letter-spacing: -.038em; }
+.access-landing .access-art {
+  background:
+    linear-gradient(90deg, #040817 8%, #040817eb 39%, #04081745 100%),
+    linear-gradient(0deg, #040817 4%, transparent 60%),
+    url("/neuranote-rede.webp") center right / cover no-repeat;
+  opacity: .64;
+}
+.access-intro { display: grid; grid-template-columns: minmax(0, .76fr) minmax(0, 1.24fr); align-items: center; gap: clamp(2rem, 5vw, 5rem); overflow-y: auto; align-content: safe center; padding-block: clamp(2.5rem, 8vh, 6rem); }
+.access-intro h1 { font: 700 clamp(2.9rem, 5.55vw, 5.35rem)/.99 "Space Grotesk", sans-serif; letter-spacing: -.038em; text-wrap: balance; }
 .access-intro h1 span { display: block; color: #a9cdff; }
 .access-intro p { margin-top: 1.35rem; color: #c5cfe8; font-size: clamp(1rem, 1.6vw, 1.2rem); line-height: 1.58; max-width: 35ch; }
 .access-cta { margin-top: 1.7rem; min-height: 49px; background: #a4cbff; color: #07162d; }
 .access-cta:hover { background: #c4deff; }
-.access-guide { max-width: 29rem; margin-top: .4rem; color: #c5cfe8; font-size: .9rem; }
-.access-guide summary { display: flex; align-items: center; gap: .45rem; width: fit-content; min-height: 44px; cursor: pointer; font-weight: 600; color: #c4deff; }
-.access-guide summary::marker { content: ""; }
-.access-guide summary::-webkit-details-marker { display: none; }
-.access-guide summary svg { width: 1rem; height: 1rem; }
-.access-guide[open] summary svg { transform: rotate(180deg); }
-.access-guide ol { display: grid; gap: .65rem; list-style: decimal; padding: 1rem 1rem 1rem 2rem; border: 1px solid hsl(var(--border)); border-radius: .75rem; background: #0b1427; }
-.access-guide strong, .access-guide code { color: hsl(var(--foreground)); }
+.access-graph-preview { margin: 0; min-width: 0; }
+.access-graph-preview img { display: block; width: 100%; height: auto; aspect-ratio: 1920 / 991; border: 1px solid #44618b; border-radius: .9rem; background: #0f1117; }
+.access-graph-preview figcaption { margin-top: .85rem; color: #d4e3fa; font-size: .875rem; }
 .access-auth .access-art { opacity: .52; }
 .access-auth-layout { display: grid; justify-items: center; align-items: safe center; padding-block: 1.15rem 3.5rem; }
 .access-card { width: min(100%, 28rem); padding: clamp(1.05rem, 3vw, 2.25rem); border: 1px solid hsl(var(--border)); background: #101728; border-radius: 1rem; }
@@ -330,9 +331,8 @@ body { background: hsl(var(--background)); }
       linear-gradient(0deg, #030714 0%, #030714cc 31%, #03071418 74%, #0307149b),
       url("/neuranote-rede.webp") 66% center / cover no-repeat;
   }
-  .access-intro { align-items: safe flex-end; padding-bottom: max(3.55rem, env(safe-area-inset-bottom)); }
+  .access-intro { grid-template-columns: minmax(0, 1fr); gap: 1.65rem; padding-block: 1.75rem max(2rem, env(safe-area-inset-bottom)); }
   .access-intro h1 { font-size: clamp(2.45rem, 10.4vw, 4.2rem); }
-  .access-intro-content { padding-bottom: 0; }
 }
 @media (max-width: 370px) {
   .workspace-nav, .access-brand { gap: .35rem; }
@@ -366,7 +366,6 @@ body { background: hsl(var(--background)); }
 @media (max-height: 520px) and (orientation: landscape) {
   .access-brand { min-height: 3rem; }
   .access-intro { padding-block: .6rem; }
-  .access-intro-content { padding-bottom: 0; }
   .access-intro h1 { font-size: clamp(2rem, 7vh, 4rem); }
   .access-intro p, .access-cta { margin-top: .55rem; }
   .team-content { padding-block: .25rem; gap: .2rem; }

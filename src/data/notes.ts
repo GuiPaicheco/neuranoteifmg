@@ -31,6 +31,7 @@ export interface Note {
   title: string;
   author?: string | null;
   created_by_agent_id?: string | null;
+  created_by_agent_name?: string | null;
   content: string;
   keywords: string[];
   category: string;

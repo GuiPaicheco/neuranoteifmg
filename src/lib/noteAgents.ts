@@ -6,7 +6,7 @@ export function noteAgents(notes: Note[]) {
     const id = note.created_by_agent_id;
     if (!id || agents.has(id)) continue;
     const origin = note.history.find((entry) => entry.action === "created" && entry.agent_id === id);
-    agents.set(id, origin?.agent_name ?? "IA sem identificação");
+    agents.set(id, note.created_by_agent_name ?? origin?.agent_name ?? "IA sem identificação");
   }
   const counts = new Map<string, number>();
   for (const name of agents.values()) counts.set(name, (counts.get(name) ?? 0) + 1);

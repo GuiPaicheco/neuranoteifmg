@@ -1,15 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { agentAccessOptions, buildAgentPrompt, type AgentAccessMode } from "@/lib/agentPrompt";
 import { agentApiUrl, request } from "@/lib/api";
 import { formatDeadline } from "@/lib/dates";
-import { errorText } from "@/store/useStore";
+import { errorText, useStore } from "@/store/useStore";
 
 type Connection = {
   id: string;
   name: string;
+  added_by_name: string | null;
   access_mode: AgentAccessMode | null;
   write_notes: boolean;
   write_tasks: boolean;
@@ -17,7 +19,10 @@ type Connection = {
 };
 
 export function AgentConnections() {
+  const { participant, refresh } = useStore();
   const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [newName, setNewName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [accessIndex, setAccessIndex] = useState(0);
   const [prompt, setPrompt] = useState<{ id: string; value: string } | null>(null);
   const [copyMessage, setCopyMessage] = useState("");
@@ -45,9 +50,11 @@ export function AgentConnections() {
     setCopyMessage("");
     try {
       const { token, ...connection } = await request<Connection & { token: string }>(
-        "/agents/connections", "POST", { access_mode: access.mode },
+        "/agents/connections", "POST", { access_mode: access.mode, name: newName.trim() || undefined },
+        { participantId: participant?.id },
       );
       setConnections((items) => [connection, ...(items ?? [])]);
+      setNewName("");
       setPrompt({
         id: connection.id,
         value: buildAgentPrompt(agentApiUrl, token, access.mode, formatDeadline(connection.expires_at) + " (Brasília)"),
@@ -109,6 +116,25 @@ export function AgentConnections() {
     }
   }
 
+  async function saveName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = renaming?.name.trim();
+    if (!renaming || !name) return;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await request<Connection>(`/agents/connections/${renaming.id}/name`, "PATCH", { name });
+      setConnections((items) => items?.map((item) => item.id === saved.id ? saved : item) ?? null);
+      setRenaming(null);
+      setCopyMessage("Nome da IA atualizado.");
+      refresh();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="detail-section max-w-xl space-y-4" aria-labelledby="agent-connections-heading">
       <h2 id="agent-connections-heading">IA pessoal</h2>
@@ -117,6 +143,11 @@ export function AgentConnections() {
       </p>
       {connections && (
         <form className="space-y-4" onSubmit={create}>
+          <div>
+            <Label htmlFor="new-agent-name">Nome da IA (opcional)</Label>
+            <Input id="new-agent-name" value={newName} maxLength={100} disabled={busy}
+              placeholder="Ex.: Codex" onChange={(event) => setNewName(event.target.value)} />
+          </div>
           <div>
             <fieldset className="agent-access-options" disabled={busy} aria-describedby="agent-access-description">
               <legend>Controle da IA</legend>
@@ -149,6 +180,9 @@ export function AgentConnections() {
               <div className="min-w-0">
                 <strong className="break-words">{connection.name}</strong>
                 <p className="text-sm text-muted-foreground">
+                  {connection.added_by_name ? `Adicionada por ${connection.added_by_name}` : "Autoria da conexão não registrada"}
+                </p>
+                <p className="text-sm text-muted-foreground">
                   {connection.access_mode
                     ? agentAccessOptions.find((option) => option.mode === connection.access_mode)?.label
                     : ["Visualizar", connection.write_notes && "Alteração de notas", connection.write_tasks && "Alteração de tarefas"]
@@ -157,6 +191,10 @@ export function AgentConnections() {
                 <p className="text-sm text-muted-foreground">Validade até {formatDeadline(connection.expires_at)}</p>
               </div>
               <div className="agent-connection-actions">
+                <Button type="button" variant="outline" disabled={busy} onClick={() => {
+                  setError("");
+                  setRenaming({ id: connection.id, name: connection.name });
+                }} aria-label={"Editar nome de " + connection.name}>Editar nome</Button>
                 <select className="work-select" aria-label={"Permissão de " + connection.name} value={connection.access_mode ?? ""}
                   disabled={busy || Date.parse(connection.expires_at) <= Date.now()}
                   onChange={(event) => void changeAccess(connection, event.currentTarget.value as AgentAccessMode)}>
@@ -166,6 +204,17 @@ export function AgentConnections() {
                 <Button type="button" variant="outline" onClick={() => void revoke(connection.id)} disabled={busy}
                   aria-label={"Revogar conexão " + connection.name}>Revogar</Button>
               </div>
+              {renaming?.id === connection.id && (
+                <form className="w-full space-y-2" onSubmit={saveName}>
+                  <Label htmlFor="rename-agent">Novo nome da IA</Label>
+                  <Input id="rename-agent" autoFocus required maxLength={100} value={renaming.name} disabled={busy}
+                    onChange={(event) => setRenaming({ id: connection.id, name: event.target.value })} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={busy || !renaming.name.trim()}>Salvar nome</Button>
+                    <Button type="button" variant="ghost" disabled={busy} onClick={() => setRenaming(null)}>Cancelar</Button>
+                  </div>
+                </form>
+              )}
             </li>
           ))}
         </ul>

@@ -22,6 +22,8 @@ export interface HistoryEntry {
   summary: string;
   agent_name?: string;
   agent_id?: string;
+  participant_id?: string;
+  participant_name?: string;
 }
 
 export interface Note {

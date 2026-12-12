@@ -9,10 +9,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = "GET", body?: unknown, options?: { participantId?: string }): Promise<T> {
   const session = (await supabase?.auth.getSession())?.data.session;
   const headers = new Headers();
   if (session) headers.set("Authorization", "Bearer " + session.access_token);
+  if (options?.participantId) headers.set("X-NeuraNote-Participant", options.participantId);
   if (body !== undefined && !(body instanceof FormData)) headers.set("Content-Type", "application/json");
   let result: Response;
   try {

@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, BookOpen, GitBranch, ListChecks, Plus, RefreshCw, Search, UserRound, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, GitBranch, ListChecks, Plus, RefreshCw, Search, UserRound, X } from "lucide-react";
 import { AccessScreen } from "@/components/AccessScreen";
 import { AccountPanel } from "@/components/AccountPanel";
+import { FirstAccess, ParticipantPicker } from "@/components/AccountMode";
 import { ActivityPanel } from "@/components/ActivityPanel";
 import { GraphView } from "@/components/GraphView";
 import { NoteDetail, type NoteTab } from "@/components/NoteDetail";
 import { NoteEditor } from "@/components/NoteEditor";
 import { NotesList } from "@/components/NotesList";
-import { OrganizationPanel } from "@/components/OrganizationPanel";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -20,12 +20,11 @@ import { request } from "@/lib/api";
 import { noteAgents } from "@/lib/noteAgents";
 import { errorText, useStore, type NoteInput } from "@/store/useStore";
 
-type View = "notes" | "tasks" | "graph" | "organizations" | "account";
+type View = "notes" | "tasks" | "graph" | "account";
 const navigation = [
   { id: "notes", label: "Notas", icon: BookOpen },
   { id: "tasks", label: "Tarefas", icon: ListChecks },
   { id: "graph", label: "Grafo", icon: GitBranch },
-  { id: "organizations", label: "Organizações", icon: Users },
   { id: "account", label: "Conta", icon: UserRound },
 ] as const;
 
@@ -104,7 +103,8 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
   }, [view, editing, store.selectedId]);
 
   useEffect(() => {
-    if (!store.session || store.recovery || !store.user || editing) return;
+    if (!store.session || store.recovery || !store.user?.account_kind ||
+        (store.user.account_kind === "organization" && !store.participant) || editing) return;
     function openSearch(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -113,7 +113,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     }
     window.addEventListener("keydown", openSearch);
     return () => window.removeEventListener("keydown", openSearch);
-  }, [editing, store.session, store.recovery, store.user]);
+  }, [editing, store.session, store.recovery, store.user, store.participant]);
 
   function dismissInvite() {
     sessionStorage.removeItem("neuranote_invite");
@@ -127,7 +127,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     try {
       const organization = await request<{ id: string }>("/organizations/invites/accept", "POST", { token: invite });
       await store.reloadOrganizations();
-      changeSpace(organization.id);
+      changeSpace(organization.id, "account");
       dismissInvite();
     } catch (reason) {
       setInviteError(errorText(reason));
@@ -171,12 +171,12 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
     });
   }
 
-  function changeSpace(id: string) {
+  function changeSpace(id: string, next: View) {
     store.switchSpace(id);
     setSearch("");
     setCategory("");
     setAgentId("");
-    go("notes");
+    go(next);
   }
 
   function createNote(input: NoteInput, onSaved: () => void) {
@@ -228,13 +228,16 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
 
   if (!store.ready) return <main className="session-state" role="status">Carregando sessão…</main>;
   if (!store.session || store.recovery) return <AccessScreen showForm={accessForm || store.recovery} />;
-  if (!store.user) {
+  if (!store.user || store.user.id !== store.session.user.id) {
     return <main className="session-state">
       {store.error ? <p role="alert">{store.error}</p> : <p role="status">Carregando seu perfil…</p>}
       {store.error && <Button onClick={store.refresh}>Tentar novamente</Button>}
       <Button variant="ghost" onClick={store.logout}>Sair</Button>
     </main>;
   }
+  if (!store.user.account_kind) return <FirstAccess />;
+  if (store.user.account_kind === "organization" && !store.participant) return <ParticipantPicker />;
+  const accountName = store.participant?.name ?? store.user.name;
 
   const commandPalette = (
     <Dialog open={palette} onOpenChange={setPalette}>
@@ -284,13 +287,6 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
           <img src="/LogoSimplificada.png" alt="" width={34} height={34} />
           <span>NeuraNote</span>
         </div>
-        <div className="workspace-switch">
-          <label htmlFor="active-space">Espaço de trabalho</label>
-          <select id="active-space" className="work-select" value={store.orgId} onChange={(event) => changeSpace(event.target.value)}>
-            <option value="">Pessoal</option>
-            {store.organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>
-        </div>
         <nav aria-label="Navegação principal">
           {navigation.map(({ id, label, icon: Icon }) => (
             <button key={id} className={"nav-" + id} onClick={() => go(id)} aria-current={view === id ? "page" : undefined}>
@@ -298,22 +294,21 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
             </button>
           ))}
         </nav>
-        <button className="workspace-profile" onClick={() => go("account")}>
-          <span className="profile-monogram">{store.user?.name.trim().slice(0, 1).toUpperCase()}</span>
-          <span><strong>{store.user?.name}</strong><small>Minha conta</small></span>
-        </button>
+        <div className="workspace-profile">
+          <span className="profile-monogram">{accountName.trim().slice(0, 1).toUpperCase()}</span>
+          <span><strong>{accountName}</strong><small>Minha conta</small></span>
+        </div>
       </aside>
       <main ref={workspaceContent} id="conteudo" tabIndex={-1} className="workspace-content">
-        {invite && <section className="invite-banner" aria-label="Convite para organização">
+        {view === "account" && <AccountPanel onChangeSpace={(id) => changeSpace(id, "account")}
+          invite={invite && <section className="invite-banner" aria-label="Convite para organização">
           <div><strong>Você recebeu um convite</strong><p>Confirme a entrada com a conta que recebeu o convite.</p></div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={acceptInvite} disabled={accepting}>{accepting ? "Aceitando…" : "Aceitar convite"}</Button>
             <Button variant="outline" onClick={dismissInvite} disabled={accepting}>Dispensar</Button>
           </div>
           {inviteError && <p role="alert" className="form-error">{inviteError}</p>}
-        </section>}
-        {view === "account" && <AccountPanel />}
-        {view === "organizations" && <OrganizationPanel key={store.orgId} />}
+        </section>} />}
         {view === "tasks" && <ActivityPanel notes={store.notes} loading={store.loading} onOpen={(id) => openNote(id, "tasks")} />}
         {view === "notes" && editing && (
           <NoteEditor key={editing === "new" ? "new" : editing.id} editing={editing === "new" ? null : editing}
@@ -324,7 +319,7 @@ export default function Index({ accessForm = false }: { accessForm?: boolean }) 
           <div className={"notes-layout" + (selected ? " has-selection" : "")}>
             <section className="work-panel note-list-pane">
               <div className="panel-heading collection-heading">
-                <div><h1>Notas</h1><p>{store.organization?.name ?? "Espaço pessoal"}</p></div>
+                <div><h1>Notas</h1><p>{store.organization?.name ?? store.user.organization_name ?? "Espaço pessoal"}</p></div>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" size="icon" onClick={store.refresh} disabled={store.loading}
                     aria-label="Atualizar notas" title="Atualizar notas"><RefreshCw aria-hidden="true" /></Button>

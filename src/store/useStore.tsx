@@ -8,7 +8,14 @@ import type { Note, Priority, Task } from "@/data/notes";
 export type { Note, Priority, Task };
 export type Role = "admin" | "manager" | "developer" | "viewer";
 export type Organization = { id: string; name: string; role: Role };
-export type User = { id: string; name: string; email: string; bio: string };
+export type Participant = { id: string; name: string };
+export type User = {
+  id: string; name: string; email: string; bio: string;
+  account_kind: "personal" | "organization" | null;
+  organization_name: string | null;
+  participants: Participant[];
+  account_revision: number;
+};
 export type NoteInput = Pick<Note, "title" | "content" | "category" | "keywords">;
 export type TaskInput = Omit<Task, "id">;
 type ApiNote = Omit<Note, "createdAt" | "updatedAt" | "location" | "attachments"> & {
@@ -35,11 +42,21 @@ function notePath(path: string, orgId: string) {
   return "/notes" + path + (orgId ? "?organization_id=" + encodeURIComponent(orgId) : "");
 }
 
+const participantStorage = "neuranote:active-participant";
+type ParticipantSelection = { accountId: string; participantId: string };
+
 function useWorkspace() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(!supabase);
   const [recovery, setRecovery] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [participantSelection, setParticipantSelection] = useState<ParticipantSelection | null>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(participantStorage) ?? "null");
+    } catch {
+      return null;
+    }
+  });
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgId, setOrgId] = useState("");
   const [notes, setNotes] = useState<Note[]>([]);
@@ -58,8 +75,22 @@ function useWorkspace() {
   const syncPresence = useRef<(() => void) | null>(null);
   const editingPresence = useRef(false);
   const identity = session?.user.id;
+  const participant = user?.account_kind === "organization" && user.id === participantSelection?.accountId
+    ? user.participants.find(({ id }) => id === participantSelection.participantId) : undefined;
+  const workspaceReady = user?.id === identity && (user?.account_kind === "personal" || Boolean(participant));
   const organization = organizations.find((entry) => entry.id === orgId);
-  const canWrite = !orgId || Boolean(organization && organization.role !== "viewer");
+  const canWrite = workspaceReady && (!orgId || Boolean(organization && organization.role !== "viewer"));
+
+  function chooseParticipant(participantId: string) {
+    const selection = user?.participants.some(({ id }) => id === participantId) ? { accountId: user.id, participantId } : null;
+    setParticipantSelection(selection);
+    try {
+      if (selection) sessionStorage.setItem(participantStorage, JSON.stringify(selection));
+      else sessionStorage.removeItem(participantStorage);
+    } catch {
+      // A seleção continua disponível até a página ser recarregada.
+    }
+  }
 
   useEffect(() => {
     const subscription = supabase?.auth.onAuthStateChange((event, current) => {
@@ -69,6 +100,8 @@ function useWorkspace() {
       if (event === "SIGNED_OUT") {
         version.current++;
         setUser(null);
+        setParticipantSelection(null);
+        try { sessionStorage.removeItem(participantStorage); } catch { /* Armazenamento indisponível. */ }
         setOrganizations([]);
         setOrgId("");
         setNotes([]);
@@ -98,7 +131,7 @@ function useWorkspace() {
 
   useEffect(() => {
     const client = supabase;
-    if (!client || !identity || recovery) return;
+    if (!client || !identity || recovery || !workspaceReady) return;
     const generation = ++version.current;
     let active = true;
     let pending = false;
@@ -221,7 +254,7 @@ function useWorkspace() {
       window.removeEventListener("online", refreshVisible);
       if (channel) realtimeCleanup.current = client.removeChannel(channel).catch(() => undefined);
     };
-  }, [identity, orgId, recovery]);
+  }, [identity, orgId, recovery, workspaceReady]);
 
   const setEditingPresence = useCallback((editing: boolean) => {
     editingPresence.current = editing;
@@ -256,7 +289,7 @@ function useWorkspace() {
       }, ...all]);
     }
     try {
-      const result = await request<ApiNote>(notePath(id ? "/" + id : "", orgId), id ? "PUT" : "POST", data);
+      const result = await request<ApiNote>(notePath(id ? "/" + id : "", orgId), id ? "PUT" : "POST", data, { participantId: participant?.id });
       if (generation === version.current) {
         mutationVersion.current++;
         setNotes((all) => [mapNote(result), ...all.filter((note) => note.id !== result.id)]);
@@ -277,7 +310,7 @@ function useWorkspace() {
 
   async function mutateNote(id: string, path: string, method: string, body?: unknown) {
     const generation = version.current;
-    const result = await request<ApiNote>(notePath("/" + id + path, orgId), method, body);
+    const result = await request<ApiNote>(notePath("/" + id + path, orgId), method, body, { participantId: participant?.id });
     if (generation === version.current) {
       mutationVersion.current++;
       setNotes((all) => all.map((note) => note.id === id ? mapNote(result) : note));
@@ -287,7 +320,7 @@ function useWorkspace() {
   }
 
   return {
-    session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations,
+    session, ready, recovery, finishRecovery: () => setRecovery(false), user, setUser, organizations, participant, chooseParticipant,
     organization, orgId, canWrite, loading, error: notesError || error, lastSave,
     presence: presence?.orgId === orgId ? presence.members : undefined, setEditingPresence,
     refresh: () => {
@@ -302,7 +335,7 @@ function useWorkspace() {
     link: (id: string, targetId: string) => mutateNote(id, "/links", "POST", { target_id: targetId }),
     deleteNote: async (id: string) => {
       const generation = version.current;
-      await request(notePath("/" + id, orgId), "DELETE");
+      await request(notePath("/" + id, orgId), "DELETE", undefined, { participantId: participant?.id });
       if (generation === version.current) {
         mutationVersion.current++;
         setNotes((all) => all.filter((note) => note.id !== id).map((note) => ({

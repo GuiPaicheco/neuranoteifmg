@@ -6,9 +6,6 @@
   <a href="https://neuranoteifmg.vercel.app/">
     <img alt="Abrir NeuraNote" src="https://img.shields.io/badge/Abrir%20NeuraNote-0E7490?style=for-the-badge" />
   </a>
-  <a href="./docs/backend.md">
-    <img alt="Guia do back-end" src="https://img.shields.io/badge/Guia%20do%20back--end-6D28D9?style=for-the-badge" />
-  </a>
   <a href="https://neuranoteifmg.vercel.app/equipe">
     <img alt="Conhecer a equipe" src="https://img.shields.io/badge/Conhecer%20a%20equipe-252942?style=for-the-badge" />
   </a>

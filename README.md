@@ -1,6 +1,6 @@
 <div align="center">
   <a href="https://neuranoteifmg.vercel.app/">
-    <img src="./docs/assets/banner.svg" width="100%" alt="NeuraNote: seu segundo cérebro digital. Projeto interdisciplinar do IFMG Campus Ibirité." />
+    <img src="./docs/assets/neuranote-banner.svg" width="100%" alt="NeuraNote: seu segundo cérebro digital. Projeto interdisciplinar do IFMG Campus Ibirité." />
   </a>
   <br /><br />
   <a href="https://neuranoteifmg.vercel.app/">

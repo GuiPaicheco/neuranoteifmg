@@ -1,8 +1,25 @@
+![NeuraNote: seu segundo cérebro digital, projeto interdisciplinar do IFMG Campus Ibirité](docs/assets/banner.svg)
+
+[**Abrir NeuraNote ↗**](https://neuranoteifmg.vercel.app/) · [Rodar localmente](#rodar-localmente) · [Guia do back-end](docs/backend.md)
+
 # NeuraNote
 
-NeuraNote é um projeto interdisciplinar do IFMG — Campus Ibirité. O aplicativo reúne notas, tarefas e anexos em espaços pessoais e corporativos. No espaço pessoal, as notas também são a memória da IA que você conectar. Ela pode recuperar preferências, decisões e contexto de projetos e, com a sua autorização, organizar notas e atualizar tarefas. Você pode editar esse mesmo acervo pela interface e explorar os vínculos entre notas no grafo.
+O NeuraNote é um projeto interdisciplinar do IFMG Campus Ibirité. Reúne notas, tarefas e anexos em espaços pessoais e de equipe. No espaço pessoal, as mesmas notas podem servir de memória para uma IA conectada por você.
 
-Para conectar uma IA com suporte a chamadas HTTP, acesse **Conta → IA pessoal**, escolha o acesso na barra deslizante e clique em **Gerar Prompt**. O prompt explica como a IA deve se identificar e usar a API. Veja o [guia da integração](docs/backend.md#integração-com-a-ia-pessoal).
+- **Notas conectadas:** relacione ideias e veja os vínculos entre as notas em um grafo interativo.
+- **Tarefas e anexos:** mantenha o que precisa fazer e os materiais de referência junto da nota.
+- **Memória para IA:** autorize uma IA compatível com chamadas HTTP a consultar suas notas e, conforme o acesso escolhido, organizar notas e atualizar tarefas.
+
+Para conectar uma IA, abra **Conta → IA pessoal**, escolha o nível de acesso e clique em **Gerar Prompt**. Veja o [guia da integração](docs/backend.md#integração-com-a-ia-pessoal).
+
+## Mapa do projeto
+
+| Pasta | O que tem aqui |
+| --- | --- |
+| [`src/`](src) | Interface web em React e TypeScript, incluindo as telas e o grafo. |
+| [`backend/`](backend) | API em Python com FastAPI: recebe as requisições e aplica as regras do aplicativo. |
+| [`supabase/migrations/`](supabase/migrations) | Migrações que definem a estrutura do banco e suas permissões. |
+| [`docs/`](docs) | Guias técnicos e imagens usadas na documentação. |
 
 ## Rodar localmente
 

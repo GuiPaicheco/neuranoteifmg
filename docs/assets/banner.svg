@@ -285,4 +285,10 @@
       <g transform="translate(1118, 56)">
         <rect x="0" y="0" width="76" height="76" rx="18" fill="hsl(220, 20%, 96%)" stroke="hsl(258, 70%, 62%)" stroke-opacity="0.75" stroke-width="2" />
         <rect x="21" y="21" width="14" height="14" rx="3.5" fill="none" stroke="hsl(230, 28%, 12%)" stroke-width="2.2" />
-        
+        <rect x="41" y="21" width="14" height="14" rx="3.5" fill="none" stroke="hsl(230, 28%, 12%)" stroke-width="2.2" />
+        <rect x="21" y="41" width="14" height="14" rx="3.5" fill="none" stroke="hsl(230, 28%, 12%)" stroke-width="2.2" />
+        <rect x="41" y="41" width="14" height="14" rx="3.5" fill="hsl(258, 70%, 62%)" />
+      </g>
+    </g>
+  </g>
+</svg>

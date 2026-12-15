@@ -1,16 +1,25 @@
-![NeuraNote: seu segundo cérebro digital, projeto interdisciplinar do IFMG Campus Ibirité](docs/assets/banner.svg)
+<div align="center">
+  <a href="https://neuranoteifmg.vercel.app/">
+    <img src="./docs/assets/banner.svg" width="100%" alt="NeuraNote: seu segundo cérebro digital. Projeto interdisciplinar do IFMG Campus Ibirité." />
+  </a>
+  <br /><br />
+  <a href="https://neuranoteifmg.vercel.app/">
+    <img alt="Abrir NeuraNote" src="https://img.shields.io/badge/Abrir%20NeuraNote-0E7490?style=for-the-badge" />
+  </a>
+  <a href="./docs/backend.md">
+    <img alt="Guia do back-end" src="https://img.shields.io/badge/Guia%20do%20back--end-6D28D9?style=for-the-badge" />
+  </a>
+  <a href="https://neuranoteifmg.vercel.app/equipe">
+    <img alt="Conhecer a equipe" src="https://img.shields.io/badge/Conhecer%20a%20equipe-252942?style=for-the-badge" />
+  </a>
+</div>
 
-[**Abrir NeuraNote ↗**](https://neuranoteifmg.vercel.app/) · [Rodar localmente](#rodar-localmente) · [Guia do back-end](docs/backend.md)
+<p align="center">Conecte notas num grafo, organize tarefas e use seu acervo como memória para uma IA autorizada.</p>
 
-# NeuraNote
+---
 
-O NeuraNote é um projeto interdisciplinar do IFMG Campus Ibirité. Reúne notas, tarefas e anexos em espaços pessoais e de equipe. No espaço pessoal, as mesmas notas podem servir de memória para uma IA conectada por você.
-
-- **Notas conectadas:** relacione ideias e veja os vínculos entre as notas em um grafo interativo.
-- **Tarefas e anexos:** mantenha o que precisa fazer e os materiais de referência junto da nota.
-- **Memória para IA:** autorize uma IA compatível com chamadas HTTP a consultar suas notas e, conforme o acesso escolhido, organizar notas e atualizar tarefas.
-
-Para conectar uma IA, abra **Conta → IA pessoal**, escolha o nível de acesso e clique em **Gerar Prompt**. Veja o [guia da integração](docs/backend.md#integração-com-a-ia-pessoal).
+<details>
+<summary><strong>Desenvolvimento: mapa e instalação</strong></summary>
 
 ## Mapa do projeto
 
@@ -39,12 +48,22 @@ Use Node.js compatível com o Vite deste projeto, npm e Python 3.11 ou superior.
 
 `npm run build` gera o frontend. `npm test` roda os testes do frontend. O guia descreve como executar a suíte de integração com PostgreSQL local.
 
-## Desenvolvedores do Sistema
+</details>
+
+<details>
+<summary><strong>Integração com IA e material de estudo</strong></summary>
+
+Para conectar uma IA, abra **Conta → IA pessoal**, escolha o nível de acesso e clique em **Gerar Prompt**. Veja o [guia da integração](docs/backend.md#integração-com-a-ia-pessoal).
+
+O [guia do backend](docs/backend.md) divide a explicação e a demonstração entre banco e notas, cadastro e organizações, e notificações. O relatório da etapa anterior continua disponível no [histórico do repositório](https://github.com/GuiPaicheco/neuranoteifmg/blob/425b6d2387474e0839a28cc140d5ae144279aacc/README.md).
+
+</details>
+
+<details>
+<summary><strong>Equipe: manutenção dos perfis</strong></summary>
 
 As fotos ficam em [public/desenvolvedores](public/desenvolvedores). Use imagens **quadradas, com pelo menos 512 × 512 px**. Os arquivos da aba Equipe são `Heringe.jpg` (Arthur), `Paicheco.jpg` (Guilherme) e `Guyllian.jpg` (Guyllian).
 
 Preencha nome e e-mail de contato de cada integrante em [src/data/desenvolvedores.ts](src/data/desenvolvedores.ts). Combine com o grupo quais e-mails serão publicados na aba Equipe.
 
-## Material de estudo
-
-O [guia do backend](docs/backend.md) divide a explicação e a demonstração entre banco e notas, cadastro e organizações, e notificações. O relatório da etapa anterior continua disponível no [histórico do repositório](https://github.com/GuiPaicheco/neuranoteifmg/blob/425b6d2387474e0839a28cc140d5ae144279aacc/README.md).
+</details>
